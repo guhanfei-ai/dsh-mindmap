@@ -6,6 +6,7 @@ All notable changes to this project are documented here. Release-specific notes 
 
 ### Changed
 - Widen the `@deepseek-ai/dsh-tools` peer range to `>=0.2.0-rc.1 <0.4.0-0` so DSH 0.3.x installs it while 0.2.x hosts keep working. 0.1.x hosts are no longer declared; they should stay on an earlier release. The host entry was loaded against DSH 0.2.0-rc.1, 0.2.2-rc.5 and 0.3.0-rc.2 and registers the same four tools on each. No code changes.
+- Pin `@deepseek-ai/dsh-tools@0.2.2-rc.5` as a development dependency and regenerate `package-lock.json`, so `npm ci` resolves the widened peer range the same way as dsh-grafana. npm matches prerelease versions only within the comparator's own `x.y.z`, so without the pin it tried `0.2.0-rc.2` and failed with ERESOLVE. Installs through DSH are unaffected.
 
 ### Added
 
