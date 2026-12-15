@@ -64,7 +64,7 @@ When you ask for a mindmap without naming a location — "创建一个脑图", "
 | Node.js | 20.11 or newer |
 | DeepSeek Harness | tested against `0.1.1-rc.2`, `0.1.2-rc.1`, and `0.1.5-rc.1` (historical baselines); current development and verification environment: `0.2.2-rc.5` |
 
-Input, settings, and conversation contracts from `0.2.0-rc.2` / `0.2.1-alpha.1` have offline regression coverage; the declared `@deepseek-ai/dsh-tools` peer range extends through `^0.2.2-alpha.0` and covers the current environment; this does not certify every host workflow. API requests retain the page's base path for reverse-proxy deployments and enforce the page's origin.
+Input, settings, and conversation contracts from `0.2.0-rc.2` / `0.2.1-alpha.1` have offline regression coverage; the declared `@deepseek-ai/dsh-tools` peer range is `>=0.2.0-rc.1 <0.4.0-0` (DSH 0.2.0-rc.1 through 0.3.x); the host entry loads and registers its tools on 0.2.0-rc.1, 0.2.2-rc.5 and 0.3.0-rc.2; this does not certify every host workflow. API requests retain the page's base path for reverse-proxy deployments and enforce the page's origin.
 
 ## Installation
 
