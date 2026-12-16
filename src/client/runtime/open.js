@@ -28,7 +28,7 @@ window.__ModuleLoader__.load({
 		let react = require("react");
 		let react_dom = require("react-dom");
 
-		const inject = ["slots"];
+		const inject = ["slots", "locale"];
 
 		// host 半边四个工具名（见 index.js）；面板只认这些工具的结果。
 		const TOOL_NAMES = new Set(["mindmap_create", "mindmap_open", "mindmap_get", "mindmap_update"]);
@@ -37,5 +37,4 @@ window.__ModuleLoader__.load({
 		const OPENING_OPS = new Set(["create", "open"]);
 
 		const EMPTY_NODES = [];
-
 

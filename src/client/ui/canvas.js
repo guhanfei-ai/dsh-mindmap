@@ -919,8 +919,8 @@
 						else if (mode === "text") await copyPlainText(nodeTreeText(target));
 						else if (mode === "self") await copyPlainText(nodeFullText(target));
 						else if (mode === "path") await copyPlainText(nodePathText(node, target));
-						else if (mode === "copy") await copyPng(target, theme && theme.colorTheme);
-						else await exportPng(target, target.topic, theme && theme.colorTheme);
+						else if (mode === "copy") await copyPng(target, theme && theme.colorTheme, theme && theme.layoutDirection);
+						else await exportPng(target, target.topic, theme && theme.colorTheme, theme && theme.layoutDirection);
 						setNodeMenu(null);
 					} catch (error) {
 						setNodeMenuError(String(error?.message ?? error));
@@ -987,8 +987,8 @@
 						// 两模式（BS Tab / 独立面板）共用画布，一处实现双模式生效。
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "搜索节点（⌘/Ctrl+F）",
-							"aria-label": "搜索节点",
+							title: t("canvas.searchTitle"),
+							"aria-label": t("canvas.searchAria"),
 							"aria-expanded": searchOpen ? "true" : "false",
 							style: zoomBtnStyle("search", false),
 							onClick: () => (searchOpen ? closeSearch() : openSearch()),
@@ -1012,7 +1012,7 @@
 						}),
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "缩小",
+							title: t("canvas.zoomOut"),
 							style: zoomBtnStyle("out", atMin),
 							disabled: atMin,
 							onClick: zoomOut,
@@ -1023,7 +1023,7 @@
 						(0, react_jsx_runtime.jsx)("span", { style: S.zoomLabel, children: `${Math.round(zoom * 100)}%` }),
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "放大",
+							title: t("canvas.zoomIn"),
 							style: zoomBtnStyle("in", atMax),
 							disabled: atMax,
 							onClick: zoomIn,
@@ -1033,21 +1033,21 @@
 						}),
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "适配画布（保持可读字号 ≥12px，放不下的部分滚动浏览）",
+							title: t("canvas.fitTitle"),
 							style: hover === "fit" ? { ...S.zoomFitBtn, ...S.zoomBtnHover } : S.zoomFitBtn,
 							onClick: refit,
 							onMouseEnter: () => setHover("fit"),
 							onMouseLeave: () => setHover((h) => (h === "fit" ? null : h)),
-							children: "适配",
+							children: t("canvas.fit"),
 						}),
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "尽量适应全图（可低于 12px；最低 25%，极大图仍需滚动）",
+							title: t("canvas.fitAllTitle"),
 							style: hover === "fitAll" ? { ...S.zoomFitBtn, ...S.zoomBtnHover } : S.zoomFitBtn,
 							onClick: fitWholeMap,
 							onMouseEnter: () => setHover("fitAll"),
 							onMouseLeave: () => setHover((h) => (h === "fitAll" ? null : h)),
-							children: "全图",
+							children: t("canvas.fitAll"),
 						}),
 					] }),
 					// 035 节点搜索条：缩放条正下方的紧凑浮层（同款容器/主题变量）。
@@ -1058,9 +1058,9 @@
 							ref: searchInputRef,
 							type: "text",
 							value: searchQuery,
-							placeholder: "搜索节点…",
-							"aria-label": "搜索当前脑图的节点文字",
-							title: "搜索当前脑图的节点文字（Enter 下一个，Shift+Enter 上一个，Esc 关闭）",
+							placeholder: t("canvas.searchPlaceholder"),
+							"aria-label": t("canvas.searchInputAria"),
+							title: t("canvas.searchInputTitle"),
 							style: S.searchInput,
 							onChange: onQueryChange,
 							onKeyDown: (e) => {
@@ -1077,12 +1077,12 @@
 							},
 						}),
 						(0, react_jsx_runtime.jsx)("span", { style: S.searchCount, "aria-live": "polite", children: searchMatches.length === 0
-							? (searchQuery.trim() ? "未找到" : "0 / 0")
+							? (searchQuery.trim() ? t("canvas.notFound") : "0 / 0")
 								: `${searchIndexSafe >= 0 ? searchIndexSafe + 1 : 0} / ${searchMatches.length}` }),
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "上一个匹配（Shift+Enter）",
-							"aria-label": "上一个匹配",
+							title: t("canvas.prevMatchTitle"),
+							"aria-label": t("canvas.prevMatchAria"),
 							style: zoomBtnStyle("sprev", searchMatches.length === 0),
 							disabled: searchMatches.length === 0,
 							onClick: () => stepSearch(-1),
@@ -1092,8 +1092,8 @@
 						}),
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "下一个匹配（Enter）",
-							"aria-label": "下一个匹配",
+							title: t("canvas.nextMatchTitle"),
+							"aria-label": t("canvas.nextMatchAria"),
 							style: zoomBtnStyle("snext", searchMatches.length === 0),
 							disabled: searchMatches.length === 0,
 							onClick: () => stepSearch(1),
@@ -1103,8 +1103,8 @@
 						}),
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "关闭搜索（Esc）",
-							"aria-label": "关闭搜索",
+							title: t("canvas.closeSearchTitle"),
+							"aria-label": t("canvas.closeSearchAria"),
 							style: zoomBtnStyle("sclose", false),
 							onClick: closeSearch,
 							onMouseEnter: () => setHover("sclose"),
@@ -1120,17 +1120,17 @@
 						children: [
 							(0, react_jsx_runtime.jsx)("div", {
 								style: S.nodeMenuHeader,
-								title: nodeMenu.node.topic || "待填写",
-								children: truncateForExport(nodeMenu.node.topic, 18) || "待填写",
+								title: nodeMenu.node.topic || t("node.placeholder"),
+								children: truncateForExport(nodeMenu.node.topic, 18) || t("node.placeholder"),
 							}),
 							(0, react_jsx_runtime.jsx)("button", {
 								type: "button",
 								style: nodeMenuItemStyle("chat"),
 								disabled: Boolean(nodeMenuBusy),
 								...nodeMenuHoverProps("chat"),
-								title: "把当前节点的定位路径与自身内容发送到当前对话，围绕该节点继续聊天",
+								title: t("nodeMenu.chatTitle"),
 								onClick: () => onNodeMenuAction("chat"),
-								children: nodeMenuBusy === "chat" ? "发送中…" : "围绕该节点与 AI 聊天",
+								children: nodeMenuBusy === "chat" ? t("nodeMenu.chatSending") : t("nodeMenu.chat"),
 							}),
 							// 020：标题与动作项之间拉一根分隔线。
 							(0, react_jsx_runtime.jsx)("div", { style: S.nodeMenuDivider }),
@@ -1139,45 +1139,45 @@
 								style: nodeMenuItemStyle("text"),
 								disabled: Boolean(nodeMenuBusy),
 								...nodeMenuHoverProps("text"),
-								title: "把该节点及其全部子节点按层级缩进复制为文本",
+								title: t("nodeMenu.textTitle"),
 								onClick: () => onNodeMenuAction("text"),
-								children: nodeMenuBusy === "text" ? "复制中…" : "复制节点及子节点为文本",
+								children: nodeMenuBusy === "text" ? t("nodeMenu.copying") : t("nodeMenu.text"),
 							}),
 							(0, react_jsx_runtime.jsx)("button", {
 								type: "button",
 								style: nodeMenuItemStyle("self"),
 								disabled: Boolean(nodeMenuBusy),
 								...nodeMenuHoverProps("self"),
-								title: "只复制当前节点自身的完整文本，不包含路径和子节点",
+								title: t("nodeMenu.selfTitle"),
 								onClick: () => onNodeMenuAction("self"),
-								children: nodeMenuBusy === "self" ? "复制中…" : "复制当前节点文本内容",
+								children: nodeMenuBusy === "self" ? t("nodeMenu.copying") : t("nodeMenu.self"),
 							}),
 							(0, react_jsx_runtime.jsx)("button", {
 								type: "button",
 								style: nodeMenuItemStyle("path"),
 								disabled: Boolean(nodeMenuBusy),
 								...nodeMenuHoverProps("path"),
-								title: "把根节点到当前节点的路径复制到剪贴板，节点间使用 ---> 连接",
+								title: t("nodeMenu.pathTitle"),
 								onClick: () => onNodeMenuAction("path"),
-								children: nodeMenuBusy === "path" ? "复制中…" : "复制节点路径",
+								children: nodeMenuBusy === "path" ? t("nodeMenu.copying") : t("nodeMenu.path"),
 							}),
 							(0, react_jsx_runtime.jsx)("button", {
 								type: "button",
 								style: nodeMenuItemStyle("copy"),
 								disabled: Boolean(nodeMenuBusy),
 								...nodeMenuHoverProps("copy"),
-								title: "把该节点及其全部子孙渲染为 PNG 并复制到剪贴板",
+								title: t("nodeMenu.copyTitle"),
 								onClick: () => onNodeMenuAction("copy"),
-								children: nodeMenuBusy === "copy" ? "复制中…" : "复制为图片",
+								children: nodeMenuBusy === "copy" ? t("nodeMenu.copying") : t("nodeMenu.copy"),
 							}),
 							(0, react_jsx_runtime.jsx)("button", {
 								type: "button",
 								style: nodeMenuItemStyle("export"),
 								disabled: Boolean(nodeMenuBusy),
 								...nodeMenuHoverProps("export"),
-								title: "把该节点及其全部子孙渲染为 PNG 并下载为文件",
+								title: t("nodeMenu.exportTitle"),
 								onClick: () => onNodeMenuAction("export"),
-								children: nodeMenuBusy === "export" ? "导出中…" : "导出为图片",
+								children: nodeMenuBusy === "export" ? t("nodeMenu.exporting") : t("nodeMenu.export"),
 							}),
 							nodeMenuError ? (0, react_jsx_runtime.jsx)("p", { style: S.nodeMenuError, children: nodeMenuError }) : null,
 						],
@@ -1196,7 +1196,7 @@
 						const isCode = pnode.kind === "code";
 						const label = isCode
 							? ((pnode.data && pnode.data.lang) || "code")
-							: `${({ text: "文本块", md: "Markdown 块", list: "列表块", quote: "引用块" })[pnode.kind] || pnode.kind} · 全文`;
+							: `${({ text: t("codePanel.text"), md: t("codePanel.md"), list: t("codePanel.list"), quote: t("codePanel.quote") })[pnode.kind] || pnode.kind} · ${t("codePanel.fullText")}`;
 						return (0, react_jsx_runtime.jsxs)("div", {
 							style: { ...(isCode ? S.codePanel : S.textPanel), left, top },
 							onMouseLeave: () => handleCodePanel(null),

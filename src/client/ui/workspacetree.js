@@ -22,7 +22,7 @@
 				try {
 					if (!draftBlocked() && inputActions && typeof inputActions.setDraft === "function") {
 						inputActions.setDraft(text);
-						setFilledHint("指令已填入聊天输入框");
+						setFilledHint(t("tree.filledHint"));
 						return;
 					}
 				} catch {
@@ -30,7 +30,7 @@
 				}
 				if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
 					navigator.clipboard.writeText(text).catch(() => {});
-					setFilledHint("已复制指令到剪贴板，请粘贴到聊天输入框");
+					setFilledHint(t("tree.copiedHint"));
 					return;
 				}
 				setFilledHint(text);
@@ -80,7 +80,7 @@
 					},
 				}));
 				try {
-					if (!mindmapFace || typeof mindmapFace.readDocument !== "function") throw new Error("只读文档能力不可用");
+					if (!mindmapFace || typeof mindmapFace.readDocument !== "function") throw new Error(t("tree.readDocUnavailable"));
 					const loaded = await mindmapFace.readDocument(sessionId, relPathWithin(fsTree.cwd, entry.path, entry.name));
 					if (!isCurrent()) return;
 					setLocalDocs((prev) => {
@@ -88,7 +88,7 @@
 						if (!current) return prev;
 						return { ...prev, [entry.path]: { ...current, op: "local-read", error: null, content: String(loaded.content ?? ""), revision: loaded.revision ?? null, snapshotEventKey } };
 					});
-					setFilledHint(refresh ? `已刷新「${entry.name}」` : `已直接打开「${entry.name}」；需要 AI 编辑时可继续发送打开指令`);
+					setFilledHint(refresh ? t("tree.refreshedHint", { name: entry.name }) : t("tree.openedHint", { name: entry.name }));
 				} catch (error) {
 					if (!isCurrent()) return;
 					setLocalDocs((prev) => {
@@ -96,8 +96,8 @@
 						if (!current || current.op !== "local") return prev;
 						return { ...prev, [entry.path]: { ...current, error: String(error?.message ?? error) } };
 					});
-					setExportError(`读取脑图失败：${String(error?.message ?? error)}`);
-					setFilledHint("直接读取失败，可重试或让 AI 打开该文件");
+					setExportError(t("tree.readError", { message: String(error?.message ?? error) }));
+					setFilledHint(t("tree.readFailedHint"));
 				} finally {
 					if (isCurrent()) setReadingPath(null);
 				}
@@ -110,8 +110,8 @@
 				if (draftBlocked()) {
 					if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
 						navigator.clipboard.writeText(text).catch(() => {});
-						setFilledHint("已保留聊天草稿并打开文件；打开指令已复制到剪贴板");
-					} else setFilledHint(`文件已打开，请手动发送：${text}`);
+						setFilledHint(t("tree.draftKeptHint"));
+					} else setFilledHint(t("tree.manualSendHint", { text }));
 				}
 			}
 
@@ -136,7 +136,7 @@
 				const key = path === undefined || path === null ? "" : path;
 				setFsTree((prev) => ({ ...prev, loading: { ...prev.loading, [key]: true }, error: null }));
 				try {
-					if (!mindmapFace || typeof mindmapFace.listTree !== "function") throw new Error("目录树能力不可用");
+					if (!mindmapFace || typeof mindmapFace.listTree !== "function") throw new Error(t("tree.listTreeUnavailable"));
 					const listing = await mindmapFace.listTree(sessionId, typeof path === "string" && path ? path : undefined);
 					if (generation !== treeGenerationRef.current) return false;
 					setFsTree((prev) => {
@@ -278,7 +278,7 @@
 								},
 								onMouseEnter: () => setHoverKey(`refresh:${node.path}`),
 								onMouseLeave: () => setHoverKey((k) => (k === `refresh:${node.path}` ? null : k)),
-								children: Boolean(fsTree.loading[""]) ? "读取中…" : "刷新",
+								children: Boolean(fsTree.loading[""]) ? t("tree.refreshing") : t("tree.refresh"),
 							}) : null,
 						],
 					});
@@ -326,7 +326,7 @@
 				return (0, react_jsx_runtime.jsxs)("div", {
 					key: entry.path,
 					style,
-					title: inactiveFile ? undefined : isMd ? `打开脑图：${entry.path}` : entry.path,
+					title: inactiveFile ? undefined : isMd ? t("tree.openMindmapTitle", { path: entry.path }) : entry.path,
 					"aria-disabled": inactiveFile ? true : undefined,
 					draggable: inactiveFile ? false : undefined,
 					// 纯展示文件仍接住事件，避免穿透到宿主或空白处的新建菜单。
@@ -375,12 +375,12 @@
 				const localReadError = doc && doc.op === "local" && doc.error ? doc.error : null;
 				const failed = Boolean(docError || localReadError) || openTimedOut;
 				const message = docError
-					? `AI 打开失败：${docError.message}`
+					? t("tree.openFailed", { message: docError.message })
 					: localReadError
-						? `读取失败：${localReadError}`
+						? t("tree.loadFailed", { message: localReadError })
 					: openTimedOut
-						? "等待 AI 打开超时（约 30 秒无结果）"
-						: "AI 正在打开脑图…";
+						? t("tree.openTimeout")
+						: t("tree.aiOpening");
 				return (0, react_jsx_runtime.jsxs)("div", { style: S.loadingWrap, children: [
 					failed
 						? (0, react_jsx_runtime.jsx)("span", { style: S.loadingFailMark, children: "⚠" })
@@ -411,10 +411,10 @@
 							type: "button",
 							style: S.retryBtn,
 							onClick: retryOpen,
-							children: "重试打开",
+							children: t("tree.retryOpen"),
 						})
 						: null,
-					(0, react_jsx_runtime.jsx)("p", { style: S.emptyHint, children: "若长时间未打开，可直接在聊天里说「打开 <文件名>」" }),
+					(0, react_jsx_runtime.jsx)("p", { style: S.emptyHint, children: t("tree.timeoutHint") }),
 				] });
 			}
 
@@ -430,22 +430,22 @@
 					children: [
 						filledHint ? (0, react_jsx_runtime.jsx)("p", { style: S.emptyHint, children: filledHint }) : null,
 						fsTree.error ? (0, react_jsx_runtime.jsxs)("p", { style: S.treeError, children: [
-							`目录树读取失败：${fsTree.error} `,
+							`${t("tree.treeReadError", { message: fsTree.error })} `,
 							(0, react_jsx_runtime.jsx)("button", {
 								type: "button",
 								style: S.treeRefresh,
 								onClick: () => loadTree(undefined),
-								children: "刷新",
+								children: t("tree.refresh"),
 							}),
 						] }) : null,
 						treeRows.length === 0
 							? (0, react_jsx_runtime.jsxs)("p", { style: S.empty, children: [
-								rootLoading ? "正在读取工作目录…" : "目录树为空。右键空白处新建脑图，或直接对 AI 说「打开一个脑图」。",
+								rootLoading ? t("tree.readingWorkspace") : t("tree.empty"),
 								!rootLoading ? (0, react_jsx_runtime.jsx)("button", {
 									type: "button",
 									style: S.treeRefresh,
 									onClick: () => loadTree(undefined),
-									children: "刷新",
+									children: t("tree.refresh"),
 								}) : null,
 							] })
 							: (0, react_jsx_runtime.jsx)("div", { style: S.treeList, children: treeRows.map((row) => renderTreeRow(row)) }),

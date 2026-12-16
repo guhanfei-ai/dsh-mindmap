@@ -86,12 +86,13 @@ function toolResultWithSubCalls(name, payload, subCalls, options = {}) {
 }
 
 const { runtime, window: fakeWindow, context: sandboxContext, warnCalls: sandboxWarnCalls } = loadBrowserModule()
-const { parseMarkdownToTree, reduceDocuments, mergeDocuments, autoOpenTarget, openingEventKeys, nodesFingerprint, matchDocError, errorEventKeys, stemOf, buildExportSvg, measureExportBox, exportCanvasSize, resultTextOfBlocks, relPathWithin, visibleTreeRows, DEFAULT_MINDMAP_DIR, treeDirLabel, treeCreateDraft, treeCreateLabel, readDraftText, draftBlocksAutoSend, submitNodeFocusMessage, toggleCollapsed, countDescendants, pruneCollapsed, searchTreeMatches, stepMatchIndex, reconcileActiveMatch, expandAncestorsFor, TreeRow, clampZoom, stepZoom, fitZoom, fitAllZoom, focusZoom, clampFocusJump, edgePullOffsets, collectTreeIds, planGrowthReveal, resolveToken, resolveNodeStyle, exportPalette, hasInlineFormat, isTableSeparator, parseTableRow, nodeFullText, nodeTreeText, nodeFocusPrompt, nodePathText, EMPTY_NODE_MARKER, PATH_SEPARATOR, escapePathSegment, nodePathTo, nodePathLabel, renderInline, parseInlineLinkToken, mindmapBodyMode, parseTreeResult, stripInlineForExport, wrapExportText, openLink, COLOR_THEMES, PAN, shouldStartPan, panScroll, isTextEntry, isActivatable, MindmapCanvas, conversationNodesOf, settingsNamespacesOf, sidebarBus, sessionStore, focusGuard, FOCUS_SYNC_SESSION_CAP, MindmapSidebarTab, MindmapWorkspace, S, MindmapSlot } = runtime.internals
+const { parseMarkdownToTree, reduceDocuments, mergeDocuments, autoOpenTarget, openingEventKeys, nodesFingerprint, matchDocError, errorEventKeys, stemOf, normalizeLayoutDirection, isVerticalLayout, buildExportSvg, measureExportBox, exportCanvasSize, resultTextOfBlocks, relPathWithin, visibleTreeRows, DEFAULT_MINDMAP_DIR, treeDirLabel, treeCreateDraft, treeCreateLabel, readDraftText, draftBlocksAutoSend, submitNodeFocusMessage, toggleCollapsed, countDescendants, pruneCollapsed, searchTreeMatches, stepMatchIndex, reconcileActiveMatch, expandAncestorsFor, TreeRow, clampZoom, stepZoom, fitZoom, fitAllZoom, focusZoom, clampFocusJump, edgePullOffsets, collectTreeIds, planGrowthReveal, resolveToken, resolveNodeStyle, exportPalette, hasInlineFormat, isTableSeparator, parseTableRow, nodeFullText, nodeTreeText, nodeFocusPrompt, nodePathText, EMPTY_NODE_MARKER, PATH_SEPARATOR, escapePathSegment, nodePathTo, nodePathLabel, renderInline, parseInlineLinkToken, mindmapBodyMode, parseTreeResult, stripInlineForExport, wrapExportText, openLink, COLOR_THEMES, PAN, shouldStartPan, panScroll, isTextEntry, isActivatable, MindmapCanvas, conversationNodesOf, settingsNamespacesOf, sidebarBus, sessionStore, focusGuard, FOCUS_SYNC_SESSION_CAP, MindmapSidebarTab, MindmapWorkspace, S, MindmapSlot } = runtime.internals
 const READABLE_ZOOM = 12 / Number.parseFloat(S.box.fontSize)
 
 test('browser module declares the expected service inject list', () => {
   // 014：layout 随 details 形态退役；shell.overlay 注册不需要额外服务。
-  assert.deepEqual(Array.from(runtime.inject), ['slots'])
+  // i18n：locale 加入 inject；服务缺失时 apply 仍回退内置中文词典。
+  assert.deepEqual(Array.from(runtime.inject), ['slots', 'locale'])
 })
 
 test('conversationNodesOf reads legacy.nodes (0.1.2-rc.1+) first and falls back to s.nodes (≤0.1.1)', () => {
@@ -1087,6 +1088,166 @@ test('TreeRow collapse toggle reports the node id and never reaches the canvas c
   assert.equal(prevented, 1)
 })
 
+// —— 布局方向：横向（默认）/ 纵向（根在顶） ——
+
+test('normalizeLayoutDirection falls back to horizontal for anything unknown', () => {
+  assert.equal(normalizeLayoutDirection('vertical'), 'vertical')
+  assert.equal(normalizeLayoutDirection('horizontal'), 'horizontal')
+  // 旧设置读不到 / 未知值：行为必须与历史版本完全一致（横向）。
+  assert.equal(normalizeLayoutDirection(undefined), 'horizontal')
+  assert.equal(normalizeLayoutDirection(null), 'horizontal')
+  assert.equal(normalizeLayoutDirection(''), 'horizontal')
+  assert.equal(normalizeLayoutDirection('VERTICAL'), 'horizontal')
+  assert.equal(normalizeLayoutDirection('diagonal'), 'horizontal')
+  assert.equal(normalizeLayoutDirection(1), 'horizontal')
+})
+
+test('isVerticalLayout reads the theme flag and treats a missing theme as horizontal', () => {
+  assert.equal(isVerticalLayout({ layoutDirection: 'vertical' }), true)
+  assert.equal(isVerticalLayout({ layoutDirection: 'horizontal' }), false)
+  assert.equal(isVerticalLayout({}), false)
+  assert.equal(isVerticalLayout(null), false)
+  assert.equal(isVerticalLayout(undefined), false)
+})
+
+/** 抽取导出 SVG 里的节点盒（节点盒带 rx="7"，表格单元格与背景矩形都不带）。 */
+function exportBoxes(svg) {
+  return [...svg.matchAll(/<rect x="([\d.]+)" y="(-?[\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="7"/g)]
+    .map((m) => {
+      const x = Number(m[1])
+      const y = Number(m[2])
+      const w = Number(m[3])
+      const h = Number(m[4])
+      return { x, y, w, h, cx: x + w / 2, cy: y + h / 2 }
+    })
+}
+
+/** 抽取导出 SVG 的三次贝塞尔连线，拆成起点/控制点/终点。 */
+function exportPaths(svg) {
+  return [...svg.matchAll(/<path d="M ([\d.-]+) ([\d.-]+) C ([\d.-]+) ([\d.-]+), ([\d.-]+) ([\d.-]+), ([\d.-]+) ([\d.-]+)"/g)]
+    .map((m) => ({
+      x1: Number(m[1]), y1: Number(m[2]),
+      c1x: Number(m[3]), c1y: Number(m[4]),
+      c2x: Number(m[5]), c2y: Number(m[6]),
+      x2: Number(m[7]), y2: Number(m[8]),
+    }))
+}
+
+test('TreeRow flips the flex axis with the layout direction', () => {
+  const tree = parseMarkdownToTree('# A\n- x', 'doc')
+  const heading = tree.children[0]
+  const render = (theme) => {
+    const row = TreeRow({ node: heading, theme, collapsed: new Set(), onToggleCollapse: () => {} })
+    const children = row.props.children.filter(Boolean)
+    return {
+      rowStyle: row.props.style,
+      childContainer: children.find((el) => el.props && el.props['data-mindmap-children'] !== undefined) ?? null,
+    }
+  }
+
+  const horizontal = render({ layoutDirection: 'horizontal', lineStyle: 'elbow' })
+  assert.equal(horizontal.rowStyle.flexDirection, undefined, '横向沿用 S.row 的默认主轴')
+  assert.equal(horizontal.childContainer.props.style.flexDirection, 'column')
+  assert.equal(horizontal.childContainer.props.style.marginLeft, '16px')
+  assert.equal(horizontal.childContainer.props.style.marginTop, undefined)
+
+  const vertical = render({ layoutDirection: 'vertical', lineStyle: 'elbow' })
+  assert.equal(vertical.rowStyle.flexDirection, 'column', '纵向：节点盒与其子行竖排')
+  assert.equal(vertical.childContainer.props.style.flexDirection, 'row', '纵向：子节点横向平铺')
+  assert.equal(vertical.childContainer.props.style.marginTop, '16px')
+  assert.equal(vertical.childContainer.props.style.marginLeft, undefined)
+
+  // 旧设置（theme 上没有该字段）必须仍然渲染成横向。
+  const legacy = render({ lineStyle: 'elbow' })
+  assert.equal(legacy.rowStyle.flexDirection, undefined)
+  assert.equal(legacy.childContainer.props.style.flexDirection, 'column')
+})
+
+test('horizontal export stays the default and is byte-identical to the explicit option', () => {
+  const tree = parseMarkdownToTree('# A\n- x\n- y', 'doc')
+  assert.equal(buildExportSvg(tree).svg, buildExportSvg(tree, 'ocean', 'horizontal').svg)
+  assert.equal(buildExportSvg(tree, undefined, undefined).svg, buildExportSvg(tree, undefined, 'horizontal').svg)
+})
+
+test('horizontal export keeps growing left to right with connectors leaving the parent right edge', () => {
+  const tree = parseMarkdownToTree('# A\n- x\n- y', 'doc')
+  const { svg } = buildExportSvg(tree, 'ocean', 'horizontal')
+  const boxes = exportBoxes(svg)
+  const root = boxes[0]
+  for (const box of boxes.slice(1)) {
+    assert.ok(box.cx > root.cx, '横向：后代必须排在根节点右侧')
+  }
+  const paths = exportPaths(svg)
+  assert.ok(paths.length > 0)
+  for (const p of paths) {
+    assert.equal(p.c1y, p.y1, '横向：曲线需水平切出（首控制点与起点同 y）')
+    assert.equal(p.c2y, p.y2, '横向：曲线需水平切入（末控制点与终点同 y）')
+  }
+})
+
+test('vertical export puts the root at the top and stacks every level downwards', () => {
+  const tree = parseMarkdownToTree('# A\n- x\n- y\n- z', 'doc')
+  const { svg, width, height } = buildExportSvg(tree, 'ocean', 'vertical')
+  const boxes = exportBoxes(svg)
+  assert.equal(boxes.length, 5, '根 + 标题 A + 三个列表节点')
+
+  // 前序：根 → A → x/y/z。逐层下移就是「根节点在最顶」。
+  const [root, heading, ...leaves] = boxes
+  assert.ok(heading.cy > root.cy, '标题层必须位于根节点下方')
+  for (const leaf of leaves) assert.ok(leaf.cy > heading.cy, '叶子层必须位于标题层下方')
+
+  // 叶子改为横向占列：同一水平带、cx 递增。
+  assert.equal(new Set(leaves.map((b) => b.cy.toFixed(1))).size, 1, '纵向：同层叶子共享同一水平带')
+  const cxs = leaves.map((b) => b.cx)
+  assert.deepEqual(cxs, [...cxs].sort((a, b) => a - b))
+
+  // 父节点沿生长轴居中于其子块（A 居中于三片叶子；根只有 A 一个子节点，故与 A 同轴）。
+  assert.ok(Math.abs(heading.cx - (leaves[0].cx + leaves[2].cx) / 2) < 1)
+  assert.ok(Math.abs(root.cx - heading.cx) < 1)
+
+  // 纵向：宽度由叶子数量决定、高度由层数决定——此处明显更宽而非更高。
+  assert.ok(width > height, `纵向 3 叶应比 3 层更宽（w=${width}, h=${height}）`)
+})
+
+test('vertical export draws connectors from the parent bottom edge, not the right edge', () => {
+  const tree = parseMarkdownToTree('# A\n- x\n- y', 'doc')
+  const { svg } = buildExportSvg(tree, 'ocean', 'vertical')
+  const boxes = exportBoxes(svg)
+  const paths = exportPaths(svg)
+  assert.equal(paths.length, 3, '根→A 与 A→x、A→y 共三条连线')
+  for (const p of paths) {
+    assert.equal(p.c1x, p.x1, '纵向：曲线需竖直切出（首控制点与起点同 x）')
+    assert.equal(p.c2x, p.x2, '纵向：曲线需竖直切入（末控制点与终点同 x）')
+    assert.ok(p.y2 > p.y1, '纵向：连线自上而下')
+  }
+  // 起点必须落在某个父盒的下缘中点上。
+  const starts = paths.map((p) => `${p.x1.toFixed(1)},${p.y1.toFixed(1)}`)
+  const bottoms = boxes.map((b) => `${b.cx.toFixed(1)},${(b.y + b.h).toFixed(1)}`)
+  for (const s of starts) assert.ok(bottoms.includes(s), `连线起点 ${s} 应位于父盒下缘`)
+})
+
+test('vertical export handles a childless root without inventing connectors', () => {
+  const tree = { id: 'r', kind: 'heading', topic: 'solo', children: [] }
+  const { svg, width, height } = buildExportSvg(tree, 'ocean', 'vertical')
+  const boxes = exportBoxes(svg)
+  assert.equal(boxes.length, 1)
+  assert.equal(boxes[0].x, 20, '起点仍是 EXPORT.pad')
+  assert.equal(boxes[0].y, 20, '纵向从页顶起排')
+  assert.ok(!svg.includes('<path'), '单节点不应产生连线')
+  assert.ok(width > 0 && height > 0)
+})
+
+test('vertical export still renders any subtree as its own rooted export', () => {
+  const tree = parseMarkdownToTree('# A\n- x\n  - deep\n# Z\n- y', 'doc')
+  const sub = buildExportSvg(tree.children[0], 'ocean', 'vertical')
+  assert.ok(sub.svg.includes('>A<'))
+  assert.ok(sub.svg.includes('>deep<'))
+  assert.ok(!sub.svg.includes('>y<'))
+  const leaf = buildExportSvg(tree.children[0].children[0].children[0], 'ocean', 'vertical')
+  assert.ok(leaf.svg.includes('>deep<'))
+  assert.ok(!leaf.svg.includes('<path'))
+})
+
 test('apply registers the header M slot and the settings section, and takes no other slot', () => {
   const registered = []
   const ctx = {
@@ -1114,7 +1275,9 @@ test('apply registers the header M slot and the settings section, and takes no o
   assert.equal(typeof button.component, 'function')
   // 015 设置面板：左栏导航项
   assert.equal(settings.options.id, 'dsh-mindmap')
-  assert.equal(settings.options.label, '思维脑图')
+  // 动态 label 用 thunk：每次解析读取当前语言。
+  assert.equal(typeof settings.options.label, 'function')
+  assert.equal(settings.options.label(), '思维脑图')
   assert.equal(typeof settings.component, 'function')
   const face = button.options.inject()
   assert.equal(typeof face.mindmapFace.listTree, 'function')
@@ -1242,7 +1405,7 @@ test('settings face lifts the legacy requireApproval switch when an explicit app
 
 // 命名设置直接在内存加载实际源片段，不依赖 client.js 是否已重新生成。
 function loadNamingClientSource(hooks) {
-  const source = ['runtime/open.js', 'core/theme.js', 'core/tree.js', 'ui/styles.js', 'ui/settings.js']
+  const source = ['runtime/open.js', 'core/i18n.js', 'core/theme.js', 'core/tree.js', 'ui/styles.js', 'ui/settings.js']
     .map(path => readFileSync(new URL(`../src/client/${path}`, import.meta.url), 'utf8'))
     .join('\n')
   const close = readFileSync(new URL('../src/client/runtime/close.js', import.meta.url), 'utf8')
@@ -1344,6 +1507,62 @@ test('default naming AI marker toggles save only the boolean patch immediately',
       assert.ok(collectTexts(saved.panel).includes('已保存'))
     }
     assert.equal(writes.length, 2)
+  } finally { driver.unmount() }
+})
+
+test('layout direction setting sits at the top of the settings page and defaults to horizontal', async () => {
+  const driver = createEffectDriver()
+  const { SettingsPanel } = loadNamingClientSource(driver.hooks)
+  const props = { mindmapFace: { readSettings: async () => ({ layoutDirection: 'diagonal' }) } }
+  try {
+    driver.beginRender()
+    SettingsPanel(props)
+    driver.flushMount()
+    await new Promise(resolve => setImmediate(resolve))
+    driver.beginRender()
+    const panel = SettingsPanel(props)
+    driver.flushUpdate()
+    const texts = collectTexts(panel)
+    assert.ok(texts.indexOf('布局') >= 0, 'layout section title is visible')
+    assert.ok(texts.indexOf('布局') < texts.indexOf('节点主题'), 'layout section appears above the node theme section')
+    assert.ok(texts.includes('方向'), 'direction row label is visible')
+    const row = findInTree(panel, el => el.props?.children?.[0]?.props?.children === '方向')
+    assert.ok(row, 'direction control row exists')
+    const control = row.props.children[1]
+    assert.equal(control.props.value, 'horizontal', 'unknown persisted values fall back to horizontal')
+    assert.deepEqual(Array.from(control.props.options, opt => [opt.value, opt.label]), [['horizontal', '横向'], ['vertical', '纵向']])
+  } finally { driver.unmount() }
+})
+
+test('layout direction control saves only the layoutDirection patch immediately', async () => {
+  const driver = createEffectDriver()
+  const { SettingsPanel } = loadNamingClientSource(driver.hooks)
+  const writes = []
+  const props = { mindmapFace: {
+    readSettings: async () => ({ layoutDirection: 'horizontal' }),
+    updateSettings: async (patch) => { writes.push({ ...patch }) },
+  } }
+  const render = () => {
+    driver.beginRender()
+    const panel = SettingsPanel(props)
+    driver.flushUpdate()
+    const row = findInTree(panel, el => el.props?.children?.[0]?.props?.children === '方向')
+    assert.ok(row)
+    return row.props.children[1]
+  }
+  try {
+    driver.beginRender()
+    SettingsPanel(props)
+    driver.flushMount()
+    await new Promise(resolve => setImmediate(resolve))
+    const control = render()
+    const verticalButton = control.type(control.props).props.children.find(el => el.props.children === '纵向')
+    verticalButton.props.onClick()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(writes, [{ layoutDirection: 'vertical' }])
+    const saved = render()
+    assert.equal(saved.props.value, 'vertical')
+    assert.equal(saved.props.disabled, false)
   } finally { driver.unmount() }
 })
 
@@ -2515,7 +2734,8 @@ test('apply wires listTree and settings faces through the mindmapFace (header sl
   // 015：connection 缺失时 readSettings 返回 null、updateSettings 抛错（降级语义）
   return face.mindmapFace.readSettings().then((v) => {
     assert.equal(v, null)
-    return assert.rejects(() => face.mindmapFace.updateSettings({ requireApproval: true }), /settings service unavailable/)
+    // i18n：无 locale 服务时回退内置中文词典。
+    return assert.rejects(() => face.mindmapFace.updateSettings({ requireApproval: true }), /设置服务不可用/)
   })
 })
 
@@ -4878,6 +5098,282 @@ test('035 canvas search: jumping expands collapsed ancestors and scrolls the mat
   } finally {
     driver.unmount()
   }
+})
+
+// —— i18n：zh/en 词典、回退、设置页与关键面板文案 ——
+
+// DSH client locale 服务的行为桩：字典注册、当前语言绑定翻译、快照订阅。
+function createLocaleServiceStub(initial = 'zh') {
+  const dictionaries = new Map()
+  const listeners = new Set()
+  let active = initial
+  let revision = 0
+  const snapshot = () => ({
+    active,
+    locales: [
+      { id: 'zh', label: '中文', fallback: 'en' },
+      { id: 'en', label: 'English' },
+    ],
+    revision,
+  })
+  const interpolate = (template, params) => params
+    ? String(template).replace(/\{(\w+)\}/g, (match, name) => (name in params ? String(params[name]) : match))
+    : template
+  return {
+    dictionaries,
+    register(ns, dicts) {
+      if (dictionaries.has(ns)) throw new Error(`namespace "${ns}" already registered`)
+      dictionaries.set(ns, dicts)
+      revision += 1
+      return () => {
+        if (dictionaries.get(ns) !== dicts) return
+        dictionaries.delete(ns)
+        revision += 1
+      }
+    },
+    bind(ns) {
+      return (key, params) => {
+        const dicts = dictionaries.get(ns)
+        const dict = dicts && (dicts[active] || dicts.en)
+        if (!dict || dict[key] === undefined) return key
+        return interpolate(dict[key], params)
+      }
+    },
+    getSnapshot: snapshot,
+    subscribe(fn) {
+      listeners.add(fn)
+      return () => { listeners.delete(fn) }
+    },
+    setActive(next) {
+      active = next
+      revision += 1
+      for (const fn of [...listeners]) fn()
+    },
+    listenerCount: () => listeners.size,
+  }
+}
+
+function localeTestContext(locale, registered = [], options = {}) {
+  const tabs = []
+  const betterSidebar = options.betterSidebar === true
+    ? { registerTab(descriptor) { tabs.push(descriptor); return () => {} } }
+    : options.betterSidebar
+  return {
+    locale,
+    tabs,
+    get(name) {
+      if (name === 'locale') return locale
+      if (name === 'betterSidebar') return betterSidebar
+      return undefined
+    },
+    effect(fn) {
+      const dispose = fn()
+      return typeof dispose === 'function' ? dispose : () => {}
+    },
+    inject(deps, callback) {
+      if (deps.includes('betterSidebar') && betterSidebar) {
+        const ctx2 = { ...this, betterSidebar }
+        const dispose = callback(ctx2)
+        return typeof dispose === 'function' ? dispose : () => {}
+      }
+      return () => {}
+    },
+    slots: {
+      inject(_key, factory) { factory() },
+      register(options, component) {
+        registered.push(options)
+        return () => {}
+      },
+    },
+  }
+}
+
+test('i18n dictionaries: zh and en have identical keys, matching placeholders, and key UI strings', () => {
+  const fresh = loadBrowserModule()
+  const { LOCALE_NS, LOCALE_ZH, LOCALE_EN } = fresh.runtime.internals
+  assert.equal(LOCALE_NS, 'dsh-mindmap')
+  const zhKeys = Object.keys(LOCALE_ZH).sort()
+  const enKeys = Object.keys(LOCALE_EN).sort()
+  assert.deepEqual(enKeys, zhKeys, 'en dictionary mirrors every zh key')
+  assert.ok(zhKeys.length > 90, 'dictionary covers the panel chrome')
+  const placeholders = (value) => [...String(value).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()
+  for (const key of zhKeys) {
+    assert.equal(typeof LOCALE_ZH[key], 'string', `${key} zh string`)
+    assert.equal(typeof LOCALE_EN[key], 'string', `${key} en string`)
+    assert.ok(LOCALE_ZH[key].length > 0, `${key} zh non-empty`)
+    assert.ok(LOCALE_EN[key].length > 0, `${key} en non-empty`)
+    assert.deepEqual(placeholders(LOCALE_EN[key]), placeholders(LOCALE_ZH[key]), `${key} placeholders match`)
+    assert.ok(!/[\u200b\ufeff]/.test(LOCALE_ZH[key] + LOCALE_EN[key]), `${key} contains no zero-width/BOM chars`)
+  }
+  const pairs = [
+    ['app.title', '思维脑图', 'Mindmap'],
+    ['app.togglePanel', '脑图面板：展开 / 收起', 'Mindmap panel: expand / collapse'],
+    ['settings.group.layout', '布局', 'Layout'],
+    ['settings.option.vertical', '纵向', 'Vertical'],
+    ['settings.panel.aiMarker', '默认脑图命名是否添加AI工具标记', 'Add the AI tool marker to default mindmap names'],
+    ['tree.inboxLabel', '脑图收件箱（.mindmaps）', 'Mindmap inbox (.mindmaps)'],
+    ['tree.createInDir', '在此目录新建 Markdown 脑图', 'New Markdown mindmap in this folder'],
+    ['workspace.sidebarTreeTab', '脑图列表', 'Mindmap list'],
+    ['workspace.export', '导出图片', 'Export image'],
+    ['canvas.fitAll', '全图', 'Whole map'],
+    ['nodeMenu.chat', '围绕该节点与 AI 聊天', 'Chat with AI about this node'],
+  ]
+  for (const [key, zh, en] of pairs) {
+    assert.equal(LOCALE_ZH[key], zh, `${key} zh`)
+    assert.equal(LOCALE_EN[key], en, `${key} en`)
+  }
+})
+
+test('i18n fallback: without the DSH locale service the plugin stays active with built-in Chinese', () => {
+  const fresh = loadBrowserModule()
+  const { translate } = fresh.runtime.internals
+  assert.equal(translate('app.title'), '思维脑图')
+  const registered = []
+  const ctx = {
+    get() { return undefined },
+    effect(fn) {
+      const dispose = fn()
+      return typeof dispose === 'function' ? dispose : () => {}
+    },
+    slots: {
+      inject(_key, factory) { factory() },
+      register(options) { registered.push(options); return () => {} },
+    },
+  }
+  assert.doesNotThrow(() => fresh.runtime.apply(ctx), 'missing locale must not break activation')
+  assert.equal(translate('app.title'), '思维脑图')
+  assert.equal(translate('tree.inboxLabel'), '脑图收件箱（.mindmaps）')
+  assert.equal(translate('tree.readError', { message: 'boom' }), '读取脑图失败：boom')
+  assert.equal(translate('workspace.export'), '导出图片')
+  const settings = registered.find((options) => options.name === 'settings.section')
+  assert.equal(settings.locale, undefined, 'no locale seat declared without a locale service')
+  assert.equal(settings.label(), '思维脑图')
+})
+
+test('i18n registration: dictionaries go to DSH locale, slots declare the namespace, and switches are live', () => {
+  const fresh = loadBrowserModule()
+  const locale = createLocaleServiceStub('zh')
+  const registered = []
+  const ctx = localeTestContext(locale, registered, { betterSidebar: true })
+  fresh.runtime.apply(ctx)
+  const dicts = locale.dictionaries.get('dsh-mindmap')
+  assert.ok(dicts, 'namespace registered')
+  assert.deepEqual(Object.keys(dicts).sort(), ['en', 'zh'])
+  const settings = registered.find((options) => options.name === 'settings.section')
+  const header = registered.find((options) => options.name === 'conversation.session.header.actions')
+  assert.equal(settings.locale, 'dsh-mindmap')
+  assert.equal(header.locale, 'dsh-mindmap')
+  assert.equal(typeof settings.label, 'function')
+  // Better Sidebar Tab 标题是 thunk：按当前语言实时求值。
+  assert.equal(ctx.tabs.length, 1)
+  assert.equal(ctx.tabs[0].id, 'dsh-mindmap:mindmap')
+  assert.equal(typeof ctx.tabs[0].title, 'function')
+  const { translate, treeDirLabel, treeCreateLabel } = fresh.runtime.internals
+  assert.equal(settings.label(), '思维脑图')
+  assert.equal(ctx.tabs[0].title(), '思维脑图')
+  assert.equal(translate('workspace.export'), '导出图片')
+  assert.equal(treeDirLabel('.mindmaps'), '脑图收件箱（.mindmaps）')
+  // 切换语言后无需重新注册：绑定翻译与 thunk label 直接跟随当前语言。
+  locale.setActive('en')
+  assert.equal(translate('app.title'), 'Mindmap')
+  assert.equal(translate('workspace.export'), 'Export image')
+  assert.equal(translate('tree.readError', { message: 'boom' }), 'Failed to read mindmap: boom')
+  assert.equal(settings.label(), 'Mindmap')
+  assert.equal(ctx.tabs[0].title(), 'Mindmap')
+  assert.equal(treeDirLabel('.mindmaps'), 'Mindmap inbox (.mindmaps)')
+  assert.equal(treeCreateLabel(''), 'New mindmap in the mindmap inbox')
+})
+
+test('i18n settings page: renders English chrome and follows a switch back to Chinese', async () => {
+  const driver = createEffectDriver()
+  const fresh = loadBrowserModule(undefined, driver.hooks)
+  const locale = createLocaleServiceStub('en')
+  fresh.runtime.apply(localeTestContext(locale))
+  const { SettingsPanel } = fresh.runtime.internals
+  const props = { mindmapFace: { readSettings: async () => ({ layoutDirection: 'horizontal', approvalMode: 'session' }) } }
+  try {
+    driver.beginRender()
+    SettingsPanel(props)
+    driver.flushMount()
+    await new Promise((resolve) => setImmediate(resolve))
+    driver.beginRender()
+    let panel = SettingsPanel(props)
+    driver.flushUpdate()
+    let texts = collectTexts(panel)
+    for (const label of [
+      'Layout', 'Direction', 'Node theme', 'Write confirmation',
+      'Add the AI tool marker to default mindmap names', 'Default width (%)', 'Growth animation',
+    ]) {
+      assert.ok(texts.includes(label), `English settings label "${label}"`)
+    }
+    assert.ok(texts.some((text) => typeof text === 'string' && text.startsWith('Horizontal: the root sits on the left')))
+    const directionRow = findInTree(panel, (el) => el.props?.children?.[0]?.props?.children === 'Direction')
+    assert.deepEqual(
+      Array.from(directionRow.props.children[1].props.options, (opt) => [opt.value, opt.label]),
+      [['horizontal', 'Horizontal'], ['vertical', 'Vertical']],
+    )
+    const approvalRow = findInTree(panel, (el) => el.props?.children?.[0]?.props?.children === 'Confirmation frequency')
+    assert.deepEqual(
+      Array.from(approvalRow.props.children[1].props.options, (opt) => [opt.value, opt.label]),
+      [['per-operation', 'Confirm every time'], ['session', 'Once per session'], ['off', 'Turn off ordinary confirmation']],
+    )
+    locale.setActive('zh')
+    driver.beginRender()
+    panel = SettingsPanel(props)
+    driver.flushUpdate()
+    texts = collectTexts(panel)
+    assert.ok(texts.includes('布局'))
+    assert.ok(texts.includes('节点主题'))
+    assert.ok(texts.includes('写入确认'))
+    assert.ok(!texts.includes('Layout'), 'Chinese switch removes the English label')
+  } finally {
+    driver.unmount()
+  }
+})
+
+test('i18n panel chrome: workspace, header button and sidebar tab use English and switch to Chinese', () => {
+  const fresh = loadBrowserModule()
+  const locale = createLocaleServiceStub('en')
+  fresh.runtime.apply(localeTestContext(locale))
+  const { MindmapWorkspace, MindmapSidebarTab, MindmapSlot } = fresh.runtime.internals
+  const nodes = [toolResultNode('mindmap_open', { ok: true, op: 'open', path: '/w/test.md', content: '# A\n- x', rootTitle: 'Test map' }, { callId: 'i18n-en' })]
+  const base = {
+    mindmapFace: null,
+    visible: true,
+    sessionId: 'i18n-en',
+    inputActions: null,
+    nodes,
+    nodesVersion: '',
+    onAutoOpen: () => {},
+    headerHeight: null,
+  }
+  const sidebarWs = MindmapWorkspace({ ...base, variant: 'sidebar' })
+  const sidebarTexts = collectTexts(sidebarWs)
+  for (const label of ['Mindmap list', 'Export image', 'Copy full text', 'Refresh mindmap']) {
+    assert.ok(sidebarTexts.includes(label), `English toolbar label "${label}"`)
+  }
+  assert.ok(!sidebarTexts.includes('脑图列表'))
+  const standaloneWs = MindmapWorkspace({ ...base, variant: 'standalone', onClose: () => {}, headerHeight: 76 })
+  const standaloneTexts = collectTexts(standaloneWs)
+  assert.ok(standaloneTexts.includes('Directory'))
+  assert.ok(findInTree(standaloneWs, (el) => el.props && el.props.title === 'Collapse mindmap panel'))
+  // 头部 M 按钮（slot 组件）：英文 label/title。
+  const slotProps = { useSession: null, useChat: null, sessionId: 'i18n-slot', inputActions: null, mindmapFace: null }
+  let slot = MindmapSlot(slotProps)
+  let children = Array.isArray(slot.props.children) ? slot.props.children : [slot.props.children]
+  assert.equal(children[0].props.title, 'Mindmap panel: expand / collapse')
+  assert.ok(children[0].props.children.includes('Mindmap'))
+  // Better Sidebar Tab 不是 slot 出口：直接渲染也要跟随当前语言并订阅 locale 快照。
+  let waiting = MindmapSidebarTab({ ctx: { betterSidebar: { openTab() {} } }, scope: { sessionId: 'i18n-wait' }, visible: true })
+  assert.equal(String(waiting.props.children.props.children), 'Waiting for session data…')
+  assert.ok(locale.listenerCount() > 0, 'sidebar tab subscribes to the locale snapshot')
+  locale.setActive('zh')
+  waiting = MindmapSidebarTab({ ctx: { betterSidebar: { openTab() {} } }, scope: { sessionId: 'i18n-wait' }, visible: true })
+  assert.equal(String(waiting.props.children.props.children), '等待会话数据…')
+  slot = MindmapSlot(slotProps)
+  children = Array.isArray(slot.props.children) ? slot.props.children : [slot.props.children]
+  assert.equal(children[0].props.title, '脑图面板：展开 / 收起')
+  assert.ok(children[0].props.children.includes('思维脑图'))
 })
 
 test('035 canvas search: AI update reconciles to a surviving match; document switch resets the search', () => {

@@ -16,6 +16,9 @@
 		function MindmapSidebarTab(props) {
 			const { ctx, scope, visible } = props;
 			const sessionId = scope && scope.sessionId;
+			// 本组件由 Better Sidebar 直接渲染（不是 slot 出口），语言切换不经过
+			// slot 的 locale revision 订阅；自己订阅 locale 快照以实时更新文案。
+			react.useSyncExternalStore(subscribeLocale, localeRevision);
 
 			// 从 sessionStore 读头部槽位写入的会话数据（按 sessionId 隔离）。
 			// useCallback 保证 subscribe/getSnapshot 仅在 sessionId 变化时重建，
@@ -39,7 +42,7 @@
 			if (!data) {
 				// MindmapSlot 尚未写入数据（Tab 先于会话激活打开）。
 				return (0, react_jsx_runtime.jsx)("div", { style: S.loadingWrap, children:
-					(0, react_jsx_runtime.jsx)("p", { style: SIDEBAR_STYLES.loadingText, children: "等待会话数据…" })
+					(0, react_jsx_runtime.jsx)("p", { style: SIDEBAR_STYLES.loadingText, children: t("app.tabLoading") })
 				});
 			}
 

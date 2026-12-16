@@ -267,7 +267,7 @@
 				const h = Math.max(EXPORT.lineHeight, rowH.reduce((a, b) => a + b, 0));
 				return { w, h, style, table: { rows, cols, cellInner, cellLines, rowH } };
 			}
-			const label = node.kind === "placeholder" ? "待填写" : exportBlock(node).text;
+			const label = node.kind === "placeholder" ? t("node.placeholder") : exportBlock(node).text;
 			const widest = Math.max(0, ...String(label).split("\n").map((line) => measureExportText(line, EXPORT.fontSize, style.weight, style.mono)));
 			// 左右内距 + 引用块的竖条；+2 是测量与光栅化的安全余量。
 			const chrome = EXPORT.padX * 2 + (node.kind === "quote" ? 3 : 0);
@@ -293,7 +293,7 @@
 				style: size.style,
 				table: size.table,
 				lines: size.lines,
-				text: node.kind === "placeholder" ? "待填写" : exportBlock(node).text,
+				text: node.kind === "placeholder" ? t("node.placeholder") : exportBlock(node).text,
 				w: size.w,
 				h: size.h,
 				children: [],
@@ -303,14 +303,20 @@
 		}
 
 		/**
-		 * 布局 + 生成导出用 SVG 字符串。左→右分层：同层节点左缘对齐成列
-		 * （列位由层号决定，盒宽仍按内容自适应），叶子自上而下占行，
-		 * 父节点垂直居中于其子块；连线为水平贝塞尔。
+		 * 布局 + 生成导出用 SVG 字符串。两种生长方向共用同一套坐标契约
+		 *（entry.x 恒为左缘、entry.y 恒为竖直中心），绘制段无需感知方向：
+		 * - horizontal（默认）：左→右分层，同层节点左缘对齐成列（列位由层号决定，
+		 *   盒宽仍按内容自适应），叶子自上而下占行，父节点垂直居中于其子块；
+		 *   连线为水平贝塞尔（父盒右缘 → 子盒左缘）。
+		 * - vertical：上→下分层，同层节点上缘对齐成行（行位由层号决定，
+		 *   盒高仍按内容自适应），叶子自左而右占列，父节点水平居中于其子块；
+		 *   连线为竖直贝塞尔（父盒下缘中点 → 子盒上缘中点）。
 		 * 019：盒高随内容生长（表格/引用画专属形态）；色值取主题静态亮色快照
 		 *（导出 SVG 走 data-URL，宿主 CSS 变量不可用）。
 		 */
-		function buildExportSvg(tree, themeName) {
+		function buildExportSvg(tree, themeName, layoutDirection) {
 			const palette = exportPalette(themeName);
+			const vertical = normalizeLayoutDirection(layoutDirection) === "vertical";
 			const entries = [];
 			const root = exportEntryOf(tree, 0, null);
 			const collect = (entry) => {
@@ -318,51 +324,102 @@
 				for (const child of entry.children) collect(child);
 			};
 			collect(root);
-			// 列宽：同层取最宽者；列位由层号决定——各层左缘对齐，盒宽可各不相同。
-			const colW = [];
-			for (const entry of entries) colW[entry.depth] = Math.max(colW[entry.depth] || 0, entry.w);
-			const colX = [];
-			let cursorX = EXPORT.pad;
-			for (let depth = 0; depth < colW.length; depth += 1) {
-				colX[depth] = cursorX;
-				cursorX += colW[depth] + EXPORT.hGap;
-			}
-			// 高度：自底向上算块高（子块叠放 + 间距）；父盒比子块高时以父盒为准。
-			const computeBlock = (entry) => {
-				let stack = 0;
-				for (const child of entry.children) stack += computeBlock(child);
-				if (entry.children.length) stack += EXPORT.vGap * (entry.children.length - 1);
-				entry.stackH = stack;
-				entry.blockH = Math.max(stack, entry.h);
-				return entry.blockH;
-			};
-			computeBlock(root);
-			// 放置：自顶向下分块顶，节点竖直居中于自己的块。
-			const place = (entry, blockTop) => {
-				entry.x = colX[entry.depth];
-				entry.y = blockTop + entry.blockH / 2;
-				if (!entry.children.length) return;
-				const offset = (entry.blockH - entry.stackH) / 2;
-				let top = blockTop + offset;
-				for (const child of entry.children) {
-					place(child, top);
-					top += child.blockH + EXPORT.vGap;
+			let width;
+			let height;
+			if (vertical) {
+				// 行高：同层取最高者；行位由层号决定——各层上缘对齐，盒高可各不相同。
+				const rowH = [];
+				for (const entry of entries) rowH[entry.depth] = Math.max(rowH[entry.depth] || 0, entry.h);
+				const rowY = [];
+				let cursorY = EXPORT.pad;
+				for (let depth = 0; depth < rowH.length; depth += 1) {
+					rowY[depth] = cursorY;
+					cursorY += rowH[depth] + EXPORT.vGap;
 				}
-			};
-			place(root, EXPORT.pad);
-			const width = colX[colX.length - 1] + colW[colW.length - 1] + EXPORT.pad;
-			const height = root.blockH + EXPORT.pad * 2;
+				// 宽度：自底向上算块宽（子块横排 + 间距）；父盒比子块宽时以父盒为准。
+				const computeBlock = (entry) => {
+					let stack = 0;
+					for (const child of entry.children) stack += computeBlock(child);
+					if (entry.children.length) stack += EXPORT.hGap * (entry.children.length - 1);
+					entry.stackW = stack;
+					entry.blockW = Math.max(stack, entry.w);
+					return entry.blockW;
+				};
+				computeBlock(root);
+				// 放置：自左向右分块左缘，节点水平居中于自己的块；同层上缘对齐。
+				const place = (entry, blockLeft) => {
+					entry.x = blockLeft + (entry.blockW - entry.w) / 2;
+					entry.y = rowY[entry.depth] + entry.h / 2;
+					if (!entry.children.length) return;
+					const offset = (entry.blockW - entry.stackW) / 2;
+					let left = blockLeft + offset;
+					for (const child of entry.children) {
+						place(child, left);
+						left += child.blockW + EXPORT.hGap;
+					}
+				};
+				place(root, EXPORT.pad);
+				width = root.blockW + EXPORT.pad * 2;
+				height = entries.reduce((mx, entry) => Math.max(mx, entry.y + entry.h / 2), 0) + EXPORT.pad;
+			} else {
+				// 列宽：同层取最宽者；列位由层号决定——各层左缘对齐，盒宽可各不相同。
+				const colW = [];
+				for (const entry of entries) colW[entry.depth] = Math.max(colW[entry.depth] || 0, entry.w);
+				const colX = [];
+				let cursorX = EXPORT.pad;
+				for (let depth = 0; depth < colW.length; depth += 1) {
+					colX[depth] = cursorX;
+					cursorX += colW[depth] + EXPORT.hGap;
+				}
+				// 高度：自底向上算块高（子块叠放 + 间距）；父盒比子块高时以父盒为准。
+				const computeBlock = (entry) => {
+					let stack = 0;
+					for (const child of entry.children) stack += computeBlock(child);
+					if (entry.children.length) stack += EXPORT.vGap * (entry.children.length - 1);
+					entry.stackH = stack;
+					entry.blockH = Math.max(stack, entry.h);
+					return entry.blockH;
+				};
+				computeBlock(root);
+				// 放置：自顶向下分块顶，节点竖直居中于自己的块。
+				const place = (entry, blockTop) => {
+					entry.x = colX[entry.depth];
+					entry.y = blockTop + entry.blockH / 2;
+					if (!entry.children.length) return;
+					const offset = (entry.blockH - entry.stackH) / 2;
+					let top = blockTop + offset;
+					for (const child of entry.children) {
+						place(child, top);
+						top += child.blockH + EXPORT.vGap;
+					}
+				};
+				place(root, EXPORT.pad);
+				width = colX[colX.length - 1] + colW[colW.length - 1] + EXPORT.pad;
+				height = root.blockH + EXPORT.pad * 2;
+			}
 			const parts = [];
 			parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="${EXPORT.fontFamily}">`);
 			parts.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="${palette.canvasBg}"/>`);
 			for (const entry of entries) {
 				if (!entry.parent) continue;
-				const x1 = entry.parent.x + entry.parent.w;
-				const y1 = entry.parent.y;
-				const x2 = entry.x;
-				const y2 = entry.y;
-				const mid = (x1 + x2) / 2;
-				parts.push(`<path d="M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}" fill="none" stroke="${palette.connector}" stroke-width="1.5"/>`);
+				let d;
+				if (vertical) {
+					// 纵向：父盒下缘中点 → 子盒上缘中点，控制点取 y 中点。
+					const x1 = entry.parent.x + entry.parent.w / 2;
+					const y1 = entry.parent.y + entry.parent.h / 2;
+					const x2 = entry.x + entry.w / 2;
+					const y2 = entry.y - entry.h / 2;
+					const mid = (y1 + y2) / 2;
+					d = `M ${x1} ${y1} C ${x1} ${mid}, ${x2} ${mid}, ${x2} ${y2}`;
+				} else {
+					const x1 = entry.parent.x + entry.parent.w;
+					const y1 = entry.parent.y;
+					const x2 = entry.x;
+					const y2 = entry.y;
+					const mid = (x1 + x2) / 2;
+					d = `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
+				}
+				parts.push(`<path d="${d}" fill="none" stroke="${palette.connector}" stroke-width="1.5"/>`);
 			}
 			for (const entry of entries) {
 				const node = entry.node;
@@ -413,7 +470,7 @@
 			const w = Math.max(1, Math.ceil(width));
 			const h = Math.max(1, Math.ceil(height));
 			if (!Number.isFinite(w) || !Number.isFinite(h) || w > EXPORT.maxCanvasDimension || h > EXPORT.maxCanvasDimension || w * h > EXPORT.maxCanvasPixels) {
-				throw new Error("脑图图片过大，请缩小导出范围后重试");
+				throw new Error(t("export.tooLarge"));
 			}
 			return { width: w, height: h };
 		}
@@ -425,7 +482,7 @@
 			const img = new Image();
 			await new Promise((resolve, reject) => {
 				img.onload = () => resolve();
-				img.onerror = () => reject(new Error("脑图 SVG 渲染失败"));
+				img.onerror = () => reject(new Error(t("export.renderFailed")));
 				img.src = url;
 			});
 			const canvas = document.createElement("canvas");
@@ -439,8 +496,8 @@
 		}
 
 		/** 浏览器侧导出：SVG → canvas → PNG 下载。tree 可为整树或任意子树（017）。 */
-		async function exportPng(tree, rootTitle, themeName) {
-			const { svg, width, height } = buildExportSvg(tree, themeName);
+		async function exportPng(tree, rootTitle, themeName, layoutDirection) {
+			const { svg, width, height } = buildExportSvg(tree, themeName, layoutDirection);
 			const canvas = await renderSvgToCanvas(svg, width, height);
 			const dataUrl = canvas.toDataURL("image/png");
 			const a = document.createElement("a");
@@ -468,7 +525,7 @@
 			ta.select();
 			const ok = document.execCommand && document.execCommand("copy");
 			ta.remove();
-			if (!ok) throw new Error("当前环境不支持复制文本");
+			if (!ok) throw new Error(t("export.copyTextUnsupported"));
 		}
 
 		/**
@@ -477,18 +534,18 @@
 		 * 异步渲染期间保持用户激活态（Chrome 契约）；环境不支持（非安全
 		 * 上下文等）或写入被拒时抛错，由菜单提示改用「导出为图片」。
 		 */
-		async function copyPng(tree, themeName) {
+		async function copyPng(tree, themeName, layoutDirection) {
 			if (typeof ClipboardItem === "undefined" || !navigator.clipboard || typeof navigator.clipboard.write !== "function") {
-				throw new Error("当前环境不支持复制图片，请改用「导出为图片」");
+				throw new Error(t("export.copyImageUnsupported"));
 			}
-			const { svg, width, height } = buildExportSvg(tree, themeName);
+			const { svg, width, height } = buildExportSvg(tree, themeName, layoutDirection);
 			const blobPromise = renderSvgToCanvas(svg, width, height).then((canvas) => new Promise((resolve, reject) => {
-				canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("PNG 生成失败"))), "image/png");
+				canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(t("export.pngFailed")))), "image/png");
 			}));
 			try {
 				await navigator.clipboard.write([new ClipboardItem({ "image/png": blobPromise })]);
 			} catch (error) {
-				throw new Error(`复制图片失败：${error?.message ?? error}。可改用「导出为图片」`);
+				throw new Error(t("export.copyImageFailed", { message: error?.message ?? error }));
 			}
 		}
 		//#endregion

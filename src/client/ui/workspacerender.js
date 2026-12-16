@@ -17,7 +17,7 @@
 		style: S.action,
 		disabled: !tree || exporting || (doc && doc.op === "local"),
 		onClick: onExport,
-		children: exporting ? "导出中…" : "导出图片",
+		children: exporting ? t("workspace.exporting") : t("workspace.export"),
 	});
 	// 032 复制全文按钮（两种模式共用）：整篇 Markdown 原文写系统剪贴板，插在
 	// 导出按钮左侧；disabled 语义与导出一致（无树/复制中/本地占位不可复制）。
@@ -26,8 +26,8 @@
 		style: S.action,
 		disabled: !tree || copying || (doc && doc.op === "local"),
 		onClick: onCopyText,
-		title: "把当前脑图的 Markdown 原文复制到剪贴板",
-		children: copying ? "复制中…" : copiedOk ? "已复制 ✓" : "复制全文",
+		title: t("workspace.copyTitle"),
+		children: copying ? t("workspace.copying") : copiedOk ? t("workspace.copied") : t("workspace.copy"),
 	});
 	const exportErrorSpan = exportError
 		? (0, react_jsx_runtime.jsx)("span", { style: { color: "var(--dsw-alias-label-error)", fontSize: "12px" }, children: exportError })
@@ -36,18 +36,18 @@
 		type: "button", style: S.action,
 		disabled: !doc || readingPath !== null,
 		onClick: refreshDocument,
-		title: "从磁盘重新读取当前脑图，保留聊天草稿",
-		children: readingPath === doc?.path ? "刷新中…" : "刷新脑图",
+		title: t("workspace.refreshTitle"),
+		children: readingPath === doc?.path ? t("workspace.refreshing") : t("workspace.refresh"),
 	});
 	const approvalControls = approvalState && approvalState.mode === "session"
 		? (0, react_jsx_runtime.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", color: "var(--dsw-alias-label-tertiary)", fontSize: "12px" }, children: [
-			(0, react_jsx_runtime.jsx)("span", { title: "授权按当前会话与脑图文件隔离", children: approvalState.grantedDocuments > 0 ? "本会话已允许写入" : "本会话尚未授权" }),
-			(0, react_jsx_runtime.jsx)("button", { type: "button", style: S.action, disabled: approvalState.grantedDocuments === 0, onClick: revokeApproval, children: "撤销授权" }),
+			(0, react_jsx_runtime.jsx)("span", { title: t("workspace.approvalTitle"), children: approvalState.grantedDocuments > 0 ? t("workspace.approved") : t("workspace.notApproved") }),
+			(0, react_jsx_runtime.jsx)("button", { type: "button", style: S.action, disabled: approvalState.grantedDocuments === 0, onClick: revokeApproval, children: t("workspace.revoke") }),
 		] })
 		: null;
 
 	// 027 目录/列表标签文案：sidebar 模式叫「脑图列表」，standalone 模式叫「目录」。
-	const treeTabLabel = variant === "sidebar" ? "脑图列表" : "目录";
+	const treeTabLabel = variant === "sidebar" ? t("workspace.sidebarTreeTab") : t("workspace.directoryTab");
 	// 038 脑图区主体模式（目录 / 加载中 / 解析失败 / 画布）：判定抽成纯函数，两个 variant
 	// 共用同一份分派，不再各写一遍三元链；解析失败有独立分支，不再静默走目录。
 	// 四态常量见 render.js 的 BODY_MODE（mindmapBodyMode 返回值与其同源）。
@@ -59,8 +59,8 @@
 	const parseErrorView = bodyMode === BODY_MODE.error
 		? (0, react_jsx_runtime.jsxs)("div", { style: S.loadingWrap, children: [
 			(0, react_jsx_runtime.jsx)("span", { style: S.loadingFailMark, children: "⚠" }),
-			(0, react_jsx_runtime.jsx)("p", { style: S.loadingErrorText, children: `脑图解析失败：${parseError}` }),
-			(0, react_jsx_runtime.jsx)("p", { style: S.loadingText, children: "原文件内容未改动；可切回目录查看，或让 AI 修正后重新打开。" }),
+			(0, react_jsx_runtime.jsx)("p", { style: S.loadingErrorText, children: t("workspace.parseFailed", { message: parseError }) }),
+			(0, react_jsx_runtime.jsx)("p", { style: S.loadingText, children: t("workspace.parseFailedHint") }),
 		] })
 		: null;
 
@@ -73,7 +73,7 @@
 				(0, react_jsx_runtime.jsx)("button", {
 					type: "button",
 					style: active === TREE_TAB ? { ...S.sbTab, ...S.sbTabActive } : (hoverKey === TREE_TAB ? { ...S.sbTab, ...S.tabHover } : S.sbTab),
-					title: fsTree.cwd ?? "工作目录",
+					title: fsTree.cwd ?? t("tree.workingDir"),
 					onClick: () => setView("tree"),
 					onMouseEnter: () => setHoverKey(TREE_TAB),
 					onMouseLeave: () => setHoverKey((k) => (k === TREE_TAB ? null : k)),
@@ -105,7 +105,7 @@
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
 							style: S.sbTabClose,
-							title: "关闭脑图",
+							title: t("workspace.closeMindmap"),
 							onClick: () => closeMindmap(shown),
 							children: "✕",
 						}),
@@ -143,7 +143,7 @@
 							if (tabMenu.path === TREE_TAB) loadTree(undefined);
 							else closeMindmap(tabMenu.path);
 						},
-						children: tabMenu.path === TREE_TAB ? "刷新脑图列表" : "关闭脑图",
+						children: tabMenu.path === TREE_TAB ? t("workspace.refreshTabSidebar") : t("workspace.closeMindmap"),
 					}),
 				],
 			}) : null,
@@ -163,7 +163,7 @@
 			onClose ? (0, react_jsx_runtime.jsx)("button", {
 				type: "button",
 				style: S.action,
-				title: "收起脑图面板",
+				title: t("workspace.closePanel"),
 				onClick: () => onClose(),
 				children: "✕",
 			}) : null,
@@ -172,7 +172,7 @@
 			(0, react_jsx_runtime.jsx)("button", {
 				type: "button",
 				style: active === TREE_TAB ? { ...S.tab, ...S.tabActive } : (hoverKey === TREE_TAB ? { ...S.tab, ...S.tabHover } : S.tab),
-				title: fsTree.cwd ?? "工作目录",
+				title: fsTree.cwd ?? t("tree.workingDir"),
 				onClick: () => setView("tree"),
 				onMouseEnter: () => setHoverKey(TREE_TAB),
 				onMouseLeave: () => setHoverKey((k) => (k === TREE_TAB ? null : k)),
@@ -204,7 +204,7 @@
 					(0, react_jsx_runtime.jsx)("button", {
 						type: "button",
 						style: S.tabClose,
-						title: "关闭脑图",
+						title: t("workspace.closeMindmap"),
 						onClick: () => closeMindmap(shown),
 						children: "✕",
 					}),
@@ -236,7 +236,7 @@
 						if (tabMenu.path === TREE_TAB) loadTree(undefined);
 						else closeMindmap(tabMenu.path);
 					},
-					children: tabMenu.path === TREE_TAB ? "刷新目录树" : "关闭脑图",
+					children: tabMenu.path === TREE_TAB ? t("workspace.refreshTabStandalone") : t("workspace.closeMindmap"),
 				}),
 			],
 		}) : null,

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SOURCE_FILES = [
   'src/client/runtime/open.js',
+  'src/client/core/i18n.js',
   'src/client/core/theme.js',
   'src/client/core/markdown.js',
   'src/client/core/documents.js',

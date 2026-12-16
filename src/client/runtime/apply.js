@@ -23,7 +23,7 @@
 			const base = (typeof document !== "undefined" && document.baseURI) || location;
 			if (!base) return `/mindmap/api/${method}`;
 			const url = new URL(`mindmap/api/${method}`, base);
-			if (location && url.origin !== new URL(location).origin) throw new Error("脑图 API 的页面基础地址必须同源");
+			if (location && url.origin !== new URL(location).origin) throw new Error(t("error.apiOrigin"));
 			return url.href;
 		}
 
@@ -78,6 +78,10 @@
 
 		function apply(ctx) {
 			const face = {};
+			// 界面文案走 DSH client locale 服务（namespace dsh-mindmap）；服务缺失/旧宿主
+			// 或注册异常时 t() 自动回退内置中文词典，不抛错、不阻止插件激活。
+			registerLocaleDictionaries(ctx);
+			const localeSeat = locateLocaleService(ctx) ? { locale: LOCALE_NS } : {};
 
 			// 026 生长动画 CSS：无论 standalone 还是 sidebar 模式都需要（节点渐显
 			// 与布局无关）。纳入 ctx.effect 清理——HMR / 插件禁用后 <head> 不残留。
@@ -127,7 +131,7 @@
 					// 生命周期管理（Better Sidebar fiber 卸载时触发）。
 					const dispose = svc.registerTab({
 						id: "dsh-mindmap:mindmap",
-						title: () => "思维脑图",
+						title: () => t("app.title"),
 						icon: (size) => (0, react_jsx_runtime.jsx)("svg", {
 							width: size, height: size, viewBox: "0 0 14 14",
 							fill: "none", stroke: "currentColor", strokeWidth: 1.4,
@@ -291,7 +295,7 @@
 			face.updateSettings = async (patch) => {
 				const api = settingsApiOf();
 				if (!api) {
-					throw new Error("settings service unavailable");
+					throw new Error(t("settings.serviceUnavailable"));
 				}
 				// 引擎侧 legacy 开关 requireApproval:false 等价于「关闭普通确认」，优先级
 				// 高于 approvalMode。面板显式选择「每次确认」或「本会话一次」时同时解除
@@ -313,7 +317,8 @@
 				name: "settings.section",
 				id: "dsh-mindmap",
 				order: 100,
-				label: "思维脑图",
+				label: () => t("app.title"),
+				...localeSeat,
 				inject: () => ({ mindmapFace: face }),
 			}, SettingsPanel));
 
@@ -328,6 +333,7 @@
 				name: "conversation.session.header.actions",
 				id: "dsh-mindmap",
 				order: 100,
+				...localeSeat,
 				inject: () => ({ mindmapFace: face }),
 			}, MindmapSlot));
 		}
@@ -348,6 +354,9 @@
 			errorEventKeys,
 			resultTextOfBlocks,
 			stemOf,
+			// 布局方向：归一化与判据纯函数（供测试与导出契约验证）。
+			normalizeLayoutDirection,
+			isVerticalLayout,
 			buildExportSvg,
 			measureExportBox,
 			exportCanvasSize,
@@ -436,4 +445,11 @@
 			S,
 			// 029 会话清理组件测试：MindmapSlot 直接调用（供测试验证 store 清理）。
 			MindmapSlot,
+			// i18n：命名空间、zh/en 词典与翻译入口（供测试验证语言切换与回退）。
+			LOCALE_NS,
+			LOCALE_ZH,
+			LOCALE_EN,
+			translate: t,
+			// 015 设置面板：供测试渲染中英文界面文案。
+			SettingsPanel,
 		});

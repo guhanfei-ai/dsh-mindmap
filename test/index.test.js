@@ -35,12 +35,26 @@ function execution(cwd) {
   }
 }
 
+/** 当前 DSH WebServer 传给 handler 的 owner Peer（新宿主路径）。 */
+function ownerPeer() {
+  return { id: 'owner-peer', principal: { kind: 'owner' }, signal: new AbortController().signal }
+}
+
 function createContext(config = {}, options = {}) {
   const tools = []
   const sections = []
   const listeners = new Map()
   const routes = []
   const sessions = new Map()
+  // 模拟当前宿主的 Connection：默认按旧 Host/Origin fence 准入并返回 owner Peer。
+  // 测试可用 options.connection 覆盖为旧版 requestRejection、拒绝或缺失。
+  const connection = options.connection === undefined
+    ? {
+        admit(req) {
+          return isTrustedRequest(req) ? { peer: ownerPeer() } : { rejection: 403 }
+        },
+      }
+    : options.connection
   let settingsState = { ...CONFIG_DEFAULTS, ...config, ...options.settingsValue }
   // Normal tests represent an already-saved default preference, so startup
   // migration never reads the developer machine's real .imported file.
@@ -63,7 +77,9 @@ function createContext(config = {}, options = {}) {
   }
   const ctx = {
     get(name) {
-      return name === 'sandboxPolicy' ? options.sandboxPolicy : undefined
+      if (name === 'sandboxPolicy') return options.sandboxPolicy
+      if (name === 'connection') return connection
+      return undefined
     },
     root: { loader: { await: options.loaderAwait ?? (async () => {}) } },
     on(name, listener) {
@@ -1247,6 +1263,7 @@ test('apply registers the /mindmap/api tree route', () => {
   assert.equal(routes.length, 1)
   assert.equal(routes[0].kind, 'prefix')
   assert.equal(routes[0].path, '/mindmap/api')
+  assert.equal(routes[0].auth, 'required')
   assert.equal(typeof routes[0].handler, 'function')
 })
 
@@ -1341,6 +1358,130 @@ test('tree route guards: non-POST, cross-site, missing sessionId, unknown cwd', 
   const notFound = fakeRes()
   await tree(fakeReq({ headers: TRUSTED, url: '/mindmap/api/other' }), notFound)
   assert.equal(notFound.statusCode, 404)
+})
+
+test('api route rejects requests without a host connection or authenticated peer', async () => {
+  const cwd = await tmpWorkspace()
+  const session = { header: { cwd } }
+  const body = JSON.stringify({ sessionId: 's1' })
+  const cases = [
+    null,
+    {},
+    { admit() { throw new Error('host unavailable') } },
+    { admit() { return {} } },
+    { admit() { return null } },
+  ]
+  for (const connection of cases) {
+    const { routes, sessions } = createContext({}, { connection })
+    sessions.set('s1', session)
+    const res = fakeRes()
+    await routes[0].handler(fakeReq({ headers: TRUSTED, body }), res)
+    assert.equal(res.statusCode, 401, `connection=${JSON.stringify(connection)} must fail closed`)
+    assert.equal(JSON.parse(res.body).ok, false)
+  }
+})
+
+test('api route surfaces Connection admission rejections', async () => {
+  const cwd = await tmpWorkspace()
+  const session = { header: { cwd } }
+  for (const [admission, status] of [[{ rejection: 401 }, 401], [{ rejection: 403 }, 403]]) {
+    const { routes, sessions } = createContext({}, { connection: { admit: () => admission } })
+    sessions.set('s1', session)
+    const res = fakeRes()
+    await routes[0].handler(fakeReq({ headers: TRUSTED, body: JSON.stringify({ sessionId: 's1' }) }), res)
+    assert.equal(res.statusCode, status)
+  }
+})
+
+test('api route accepts legacy Connection requestRejection admission', async () => {
+  const cwd = await tmpWorkspace()
+  await writeFile(join(cwd, 'doc.md'), '# Legacy\n', 'utf8')
+  const ok = createContext({}, { connection: { requestRejection: () => undefined } })
+  ok.sessions.set('s1', { header: { cwd } })
+  const res = fakeRes()
+  await ok.routes[0].handler(fakeReq({ url: '/mindmap/api/document', headers: TRUSTED, body: JSON.stringify({ sessionId: 's1', path: 'doc.md' }) }), res)
+  assert.equal(res.statusCode, 200)
+  assert.equal(JSON.parse(res.body).value.content, '# Legacy\n')
+
+  for (const [rejection, status] of [[401, 401], [403, 403]]) {
+    const denied = createContext({}, { connection: { requestRejection: () => rejection } })
+    denied.sessions.set('s1', { header: { cwd } })
+    const deniedRes = fakeRes()
+    await denied.routes[0].handler(fakeReq({ headers: TRUSTED, body: JSON.stringify({ sessionId: 's1' }) }), deniedRes)
+    assert.equal(deniedRes.statusCode, status)
+  }
+})
+
+test('api route rejects authenticated peers that are not the owner or have ended', async () => {
+  const cwd = await tmpWorkspace()
+  const session = { header: { cwd } }
+  const body = JSON.stringify({ sessionId: 's1' })
+  const cases = [
+    [{ id: 'share', principal: { kind: 'share-viewer' }, signal: new AbortController().signal }, 403],
+    [{ id: 'dead', principal: { kind: 'owner' }, signal: AbortSignal.abort() }, 401],
+    [{ id: 'anonymous' }, 401],
+    [{ id: 'bad', principal: { kind: '' }, signal: new AbortController().signal }, 401],
+  ]
+  for (const [peer, status] of cases) {
+    const { routes, sessions } = createContext({}, { connection: null })
+    sessions.set('s1', session)
+    const res = fakeRes()
+    await routes[0].handler(fakeReq({ headers: TRUSTED, body }), res, peer)
+    assert.equal(res.statusCode, status)
+  }
+})
+
+test('api route rejects a non-owner peer from another session without revoking approvals', async () => {
+  const cwd = await tmpWorkspace()
+  const session = { header: { cwd } }
+  const { routes, sessions, listeners } = createContext({ approvalMode: 'session' }, { connection: null })
+  sessions.set('s1', session)
+  const next = async () => ({ kind: 'allow' })
+  const call = { ...execution(cwd), agent: { session }, name: 'mindmap_update', arguments: { path: 'a.md', content: 'x' } }
+  assert.equal((await listeners.get('tools/pre-execute')(call, next)).kind, 'ask')
+  listeners.get('tools/result')(call, { isError: false })
+  const sharePeer = { id: 'share', principal: { kind: 'share-viewer' }, signal: new AbortController().signal }
+  const owner = ownerPeer()
+  const status = fakeRes()
+  await routes[0].handler(fakeReq({ url: '/mindmap/api/approval', headers: TRUSTED, body: JSON.stringify({ sessionId: 's1', action: 'status' }) }), status, owner)
+  assert.equal(JSON.parse(status.body).value.grantedDocuments, 1)
+  const denied = fakeRes()
+  await routes[0].handler(fakeReq({ url: '/mindmap/api/approval', headers: TRUSTED, body: JSON.stringify({ sessionId: 's1', action: 'revoke' }) }), denied, sharePeer)
+  assert.equal(denied.statusCode, 403)
+  const after = fakeRes()
+  await routes[0].handler(fakeReq({ url: '/mindmap/api/approval', headers: TRUSTED, body: JSON.stringify({ sessionId: 's1', action: 'status' }) }), after, owner)
+  assert.equal(JSON.parse(after.body).value.grantedDocuments, 1)
+})
+
+test('owner peer can read session tree/document and revoke approvals', async () => {
+  const cwd = await tmpWorkspace()
+  await writeFile(join(cwd, 'doc.md'), '# Owner\n', 'utf8')
+  const session = { header: { cwd } }
+  const { routes, sessions, listeners } = createContext({ approvalMode: 'session' }, { connection: null })
+  sessions.set('s1', session)
+  const peer = ownerPeer()
+
+  const tree = fakeRes()
+  await routes[0].handler(fakeReq({ headers: TRUSTED, body: JSON.stringify({ sessionId: 's1' }) }), tree, peer)
+  assert.equal(tree.statusCode, 200)
+  assert.ok(JSON.parse(tree.body).value.entries.some((entry) => entry.name === 'doc.md'))
+
+  const doc = fakeRes()
+  await routes[0].handler(fakeReq({ url: '/mindmap/api/document', headers: TRUSTED, body: JSON.stringify({ sessionId: 's1', path: 'doc.md' }) }), doc, peer)
+  assert.equal(doc.statusCode, 200)
+  assert.equal(JSON.parse(doc.body).value.content, '# Owner\n')
+
+  const next = async () => ({ kind: 'allow' })
+  const call = { ...execution(cwd), agent: { session }, name: 'mindmap_update', arguments: { path: 'doc.md', content: 'y' } }
+  assert.equal((await listeners.get('tools/pre-execute')(call, next)).kind, 'ask')
+  listeners.get('tools/result')(call, { isError: false })
+  const status = fakeRes()
+  await routes[0].handler(fakeReq({ url: '/mindmap/api/approval', headers: TRUSTED, body: JSON.stringify({ sessionId: 's1', action: 'status' }) }), status, peer)
+  assert.equal(JSON.parse(status.body).value.grantedDocuments, 1)
+  const revoke = fakeRes()
+  await routes[0].handler(fakeReq({ url: '/mindmap/api/approval', headers: TRUSTED, body: JSON.stringify({ sessionId: 's1', action: 'revoke' }) }), revoke, peer)
+  assert.equal(revoke.statusCode, 200)
+  assert.equal(JSON.parse(revoke.body).value.grantedDocuments, 0)
 })
 
 test('isTrustedRequest accepts same-origin and rejects cross-site/missing host', () => {

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Mindmap",
+    "description": "Turn a plain Markdown file in the working directory into a live mindmap: the chat edits the .md step by step and the right-side panel follows in real time. The panel has a directory tree and a single-mindmap view with zoom, pan, node search, subtree collapse, PNG export, copy-full-text, refresh-from-disk, and a node context menu (chat about this node, copy node text, path, subtree text, or image, export image). Write confirmations are configurable (every write, once per session, or off for ordinary writes). A native sidebar tab is used when dsh-better-sidebar is installed; otherwise a standalone floating panel opens from the header Mindmap button. Appearance (horizontal or vertical layout, connector style, card style, color theme), default width, growth animation, and default naming options live under Settings -> Mindmap. Markdown content itself is not translated; the panel UI follows the DSH language setting (Chinese and English)."
+  }
+}

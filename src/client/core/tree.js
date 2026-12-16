@@ -42,12 +42,11 @@
 
 		//#region 036 脑图收件箱：默认目录的显示文案与新建入口（纯函数）
 		const DEFAULT_MINDMAP_DIR = ".mindmaps";
-		const DEFAULT_MINDMAP_DIR_LABEL = "脑图收件箱（.mindmaps）";
 
 		/** 目录树显示名：点号目录看着像工具残留，收件箱给一句人话（真实路径仍在 title 上）。 */
 		function treeDirLabel(name) {
 			const raw = String(name ?? "");
-			return raw === DEFAULT_MINDMAP_DIR ? DEFAULT_MINDMAP_DIR_LABEL : raw;
+			return raw === DEFAULT_MINDMAP_DIR ? t("tree.inboxLabel") : raw;
 		}
 
 		/** 脑图入口直接路由到原生工具，不让通用技能发现把请求带到其它宿主。 */
@@ -65,7 +64,7 @@
 		}
 
 		function treeCreateLabel(relDirectory) {
-			return String(relDirectory ?? "").trim() ? "在此目录新建 Markdown 脑图" : "在脑图收件箱新建脑图";
+			return String(relDirectory ?? "").trim() ? t("tree.createInDir") : t("tree.createInInbox");
 		}
 		//#endregion
 
@@ -110,10 +109,10 @@
 		/** 037 节点焦点消息：保护现有草稿后，原子地写入并提交到当前 DSH 对话。 */
 		function submitNodeFocusMessage(inputActions, text, readInputState) {
 			if (!inputActions || typeof inputActions.setDraft !== "function" || typeof inputActions.submit !== "function") {
-				throw new Error("当前对话不支持自动发送节点焦点消息");
+				throw new Error(t("error.chatUnavailable"));
 			}
 			if (draftBlocksAutoSend(inputActions, readInputState)) {
-				throw new Error("当前聊天框有未发送内容，或暂时无法读取草稿；请保留并处理后再围绕节点聊天");
+				throw new Error(t("error.draftBlocksChat"));
 			}
 			inputActions.setDraft(String(text ?? ""));
 			inputActions.submit();

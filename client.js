@@ -27,7 +27,7 @@ window.__ModuleLoader__.load({
 		let react = require("react");
 		let react_dom = require("react-dom");
 
-		const inject = ["slots"];
+		const inject = ["slots", "locale"];
 
 		// host 半边四个工具名（见 index.js）；面板只认这些工具的结果。
 		const TOOL_NAMES = new Set(["mindmap_create", "mindmap_open", "mindmap_get", "mindmap_update"]);
@@ -36,6 +36,459 @@ window.__ModuleLoader__.load({
 		const OPENING_OPS = new Set(["create", "open"]);
 
 		const EMPTY_NODES = [];
+
+		//#region i18n：DSH client locale 词典（namespace = dsh-mindmap）
+		// zh 是基线词典，en 是与之一一对应的完整英文词典。这里只收界面文案；
+		// 发给模型的指令、工具描述、日志等非界面文案不进入词典。
+		const LOCALE_NS = "dsh-mindmap";
+		const LOCALE_ZH = Object.freeze({
+			"app.title": "思维脑图",
+			"app.togglePanel": "脑图面板：展开 / 收起",
+			"app.tabLoading": "等待会话数据…",
+			"error.apiOrigin": "脑图 API 的页面基础地址必须同源",
+
+			"settings.loadError": "设置服务不可用：settings namespace 未注册或 connection 缺失",
+			"settings.serviceUnavailable": "设置服务不可用",
+			"settings.saved": "已保存",
+			"settings.loading": "正在读取设置…",
+			"settings.saving": "保存中…",
+			"settings.group.layout": "布局",
+			"settings.direction": "方向",
+			"settings.option.horizontal": "横向",
+			"settings.option.vertical": "纵向",
+			"settings.layoutHint": "横向：根节点在左，子节点逐层向右展开（默认）。纵向：根节点在最上方，子节点逐层向下展开，即组织结构图形态。面板画布与导出图片使用同一方向。",
+			"settings.group.theme": "节点主题",
+			"settings.theme.line": "线",
+			"settings.option.elbow": "折线",
+			"settings.option.curve": "曲线",
+			"settings.theme.card": "卡片",
+			"settings.option.rounded": "圆角",
+			"settings.option.square": "直角",
+			"settings.theme.color": "颜色",
+			"settings.theme.ocean": "海洋蓝",
+			"settings.theme.sunset": "落日橙",
+			"settings.theme.forest": "森林绿",
+			"settings.themeHint": "主题改动在脑图面板下次打开时生效；背景色始终跟随全局主题。",
+			"settings.group.panel": "面板",
+			"settings.panel.defaultWidth": "默认宽度（%）",
+			"settings.panel.widthHint": "范围 20~80。拖拽面板后的宽度会记住（localStorage）；清除本地记忆后回到这里配置的默认值。",
+			"settings.panel.growthAnimation": "生长动画",
+			"settings.option.on": "开",
+			"settings.option.off": "关",
+			"settings.panel.growthHint": "开启后，脑图每次更新的新增/变化节点会逐个渐显长出（总时长不超过 2 秒）；关闭则整棵树立刻完整显示。",
+			"settings.panel.aiMarker": "默认脑图命名是否添加AI工具标记",
+			"settings.panel.aiMarkerHint": "开启例：YYYYMMDD-HHmmss-DSH-项目盘点.md；关闭例：YYYYMMDD-HHmmss-项目盘点.md。AI 工具标记指宿主 DSH，不是模型；只对默认命名生效，显式 name 不变。",
+			"settings.group.approval": "写入确认",
+			"settings.approval.frequency": "确认频率",
+			"settings.approval.perOperation": "每次确认",
+			"settings.approval.session": "本会话一次",
+			"settings.approval.off": "关闭普通确认",
+			"settings.approval.sessionHint": "非完全权限时，本会话首次写入当前脑图后，后续普通更新无需重复确认。切换文件或会话会重新确认。",
+			"settings.approval.offHint": "非完全权限时，普通更新不再弹窗；重命名、清空和大范围重写仍需确认。",
+			"settings.approval.perOperationHint": "非完全权限时，每次写入都会弹窗确认。",
+			"settings.approval.fullAccessHint": "DSH 明确授予完全文件权限时，新建、更新、重命名、清空和大范围重写均不额外请求插件确认；路径、重名和版本冲突检查仍保留。仅关闭审批弹窗不等于授予文件权限，也不会绕过宿主的其他审批决定。",
+			"settings.approval.statusHint": "授权状态显示在当前脑图工作区；可在那里撤销当前会话的普通写入授权。",
+
+			"tree.inboxLabel": "脑图收件箱（.mindmaps）",
+			"tree.workingDir": "工作目录",
+			"tree.refresh": "刷新",
+			"tree.refreshing": "读取中…",
+			"tree.openMindmapTitle": "打开脑图：{path}",
+			"tree.createInDir": "在此目录新建 Markdown 脑图",
+			"tree.createInInbox": "在脑图收件箱新建脑图",
+			"tree.filledHint": "指令已填入聊天输入框",
+			"tree.copiedHint": "已复制指令到剪贴板，请粘贴到聊天输入框",
+			"tree.refreshedHint": "已刷新「{name}」",
+			"tree.openedHint": "已直接打开「{name}」；需要 AI 编辑时可继续发送打开指令",
+			"tree.draftKeptHint": "已保留聊天草稿并打开文件；打开指令已复制到剪贴板",
+			"tree.manualSendHint": "文件已打开，请手动发送：{text}",
+			"tree.readError": "读取脑图失败：{message}",
+			"tree.readFailedHint": "直接读取失败，可重试或让 AI 打开该文件",
+			"tree.readDocUnavailable": "只读文档能力不可用",
+			"tree.listTreeUnavailable": "目录树能力不可用",
+			"tree.treeReadError": "目录树读取失败：{message}",
+			"tree.readingWorkspace": "正在读取工作目录…",
+			"tree.empty": "目录树为空。右键空白处新建脑图，或直接对 AI 说「打开一个脑图」。",
+			"tree.aiOpening": "AI 正在打开脑图…",
+			"tree.openFailed": "AI 打开失败：{message}",
+			"tree.loadFailed": "读取失败：{message}",
+			"tree.openTimeout": "等待 AI 打开超时（约 30 秒无结果）",
+			"tree.retryOpen": "重试打开",
+			"tree.timeoutHint": "若长时间未打开，可直接在聊天里说「打开 <文件名>」",
+
+			"workspace.focusLimitNotice": "自动焦点同步已达本会话上限，已静默停止；需要打开脑图请在聊天里直接说",
+			"workspace.export": "导出图片",
+			"workspace.exporting": "导出中…",
+			"workspace.copyTitle": "把当前脑图的 Markdown 原文复制到剪贴板",
+			"workspace.copy": "复制全文",
+			"workspace.copying": "复制中…",
+			"workspace.copied": "已复制 ✓",
+			"workspace.refreshTitle": "从磁盘重新读取当前脑图，保留聊天草稿",
+			"workspace.refreshing": "刷新中…",
+			"workspace.refresh": "刷新脑图",
+			"workspace.approvalTitle": "授权按当前会话与脑图文件隔离",
+			"workspace.approved": "本会话已允许写入",
+			"workspace.notApproved": "本会话尚未授权",
+			"workspace.revoke": "撤销授权",
+			"workspace.sidebarTreeTab": "脑图列表",
+			"workspace.directoryTab": "目录",
+			"workspace.refreshTabSidebar": "刷新脑图列表",
+			"workspace.refreshTabStandalone": "刷新目录树",
+			"workspace.closeMindmap": "关闭脑图",
+			"workspace.closePanel": "收起脑图面板",
+			"workspace.parseFailed": "脑图解析失败：{message}",
+			"workspace.parseFailedHint": "原文件内容未改动；可切回目录查看，或让 AI 修正后重新打开。",
+
+			"canvas.searchTitle": "搜索节点（⌘/Ctrl+F）",
+			"canvas.searchAria": "搜索节点",
+			"canvas.zoomOut": "缩小",
+			"canvas.zoomIn": "放大",
+			"canvas.fitTitle": "适配画布（保持可读字号 ≥12px，放不下的部分滚动浏览）",
+			"canvas.fit": "适配",
+			"canvas.fitAllTitle": "尽量适应全图（可低于 12px；最低 25%，极大图仍需滚动）",
+			"canvas.fitAll": "全图",
+			"canvas.searchPlaceholder": "搜索节点…",
+			"canvas.searchInputAria": "搜索当前脑图的节点文字",
+			"canvas.searchInputTitle": "搜索当前脑图的节点文字（Enter 下一个，Shift+Enter 上一个，Esc 关闭）",
+			"canvas.notFound": "未找到",
+			"canvas.prevMatchTitle": "上一个匹配（Shift+Enter）",
+			"canvas.prevMatchAria": "上一个匹配",
+			"canvas.nextMatchTitle": "下一个匹配（Enter）",
+			"canvas.nextMatchAria": "下一个匹配",
+			"canvas.closeSearchTitle": "关闭搜索（Esc）",
+			"canvas.closeSearchAria": "关闭搜索",
+
+			"node.placeholder": "待填写",
+			"nodeMenu.chatTitle": "把当前节点的定位路径与自身内容发送到当前对话，围绕该节点继续聊天",
+			"nodeMenu.chatSending": "发送中…",
+			"nodeMenu.chat": "围绕该节点与 AI 聊天",
+			"nodeMenu.textTitle": "把该节点及其全部子节点按层级缩进复制为文本",
+			"nodeMenu.text": "复制节点及子节点为文本",
+			"nodeMenu.selfTitle": "只复制当前节点自身的完整文本，不包含路径和子节点",
+			"nodeMenu.self": "复制当前节点文本内容",
+			"nodeMenu.pathTitle": "把根节点到当前节点的路径复制到剪贴板，节点间使用 ---> 连接",
+			"nodeMenu.path": "复制节点路径",
+			"nodeMenu.copyTitle": "把该节点及其全部子孙渲染为 PNG 并复制到剪贴板",
+			"nodeMenu.copy": "复制为图片",
+			"nodeMenu.exportTitle": "把该节点及其全部子孙渲染为 PNG 并下载为文件",
+			"nodeMenu.export": "导出为图片",
+			"nodeMenu.copying": "复制中…",
+			"nodeMenu.exporting": "导出中…",
+
+			"codePanel.text": "文本块",
+			"codePanel.md": "Markdown 块",
+			"codePanel.list": "列表块",
+			"codePanel.quote": "引用块",
+			"codePanel.fullText": "全文",
+
+			"render.codeHoverHint": "（悬停看全文）",
+			"render.collapseExpand": "展开子树（已隐藏 {count} 个节点）",
+			"render.collapse": "折叠子树",
+
+			"error.chatUnavailable": "当前对话不支持自动发送节点焦点消息",
+			"error.draftBlocksChat": "当前聊天框有未发送内容，或暂时无法读取草稿；请保留并处理后再围绕节点聊天",
+
+			"export.tooLarge": "脑图图片过大，请缩小导出范围后重试",
+			"export.renderFailed": "脑图 SVG 渲染失败",
+			"export.copyTextUnsupported": "当前环境不支持复制文本",
+			"export.copyImageUnsupported": "当前环境不支持复制图片，请改用「导出为图片」",
+			"export.pngFailed": "PNG 生成失败",
+			"export.copyImageFailed": "复制图片失败：{message}。可改用「导出为图片」",
+		});
+		const LOCALE_EN = Object.freeze({
+			"app.title": "Mindmap",
+			"app.togglePanel": "Mindmap panel: expand / collapse",
+			"app.tabLoading": "Waiting for session data…",
+			"error.apiOrigin": "The mindmap API base URL must be same-origin as the page",
+
+			"settings.loadError": "Settings service unavailable: the settings namespace is not registered or the connection is missing",
+			"settings.serviceUnavailable": "Settings service unavailable",
+			"settings.saved": "Saved",
+			"settings.loading": "Loading settings…",
+			"settings.saving": "Saving…",
+			"settings.group.layout": "Layout",
+			"settings.direction": "Direction",
+			"settings.option.horizontal": "Horizontal",
+			"settings.option.vertical": "Vertical",
+			"settings.layoutHint": "Horizontal: the root sits on the left and children expand to the right level by level (default). Vertical: the root sits at the top and children expand downward, like an org chart. The panel canvas and exported image use the same direction.",
+			"settings.group.theme": "Node theme",
+			"settings.theme.line": "Lines",
+			"settings.option.elbow": "Elbow",
+			"settings.option.curve": "Curved",
+			"settings.theme.card": "Cards",
+			"settings.option.rounded": "Rounded",
+			"settings.option.square": "Square",
+			"settings.theme.color": "Color",
+			"settings.theme.ocean": "Ocean blue",
+			"settings.theme.sunset": "Sunset orange",
+			"settings.theme.forest": "Forest green",
+			"settings.themeHint": "Theme changes take effect the next time the mindmap panel opens; the background always follows the global theme.",
+			"settings.group.panel": "Panel",
+			"settings.panel.defaultWidth": "Default width (%)",
+			"settings.panel.widthHint": "Range 20–80. The width after dragging the panel is remembered (localStorage); clear that local memory to return to the default configured here.",
+			"settings.panel.growthAnimation": "Growth animation",
+			"settings.option.on": "On",
+			"settings.option.off": "Off",
+			"settings.panel.growthHint": "When on, nodes added or changed by each update fade in one by one (at most 2 seconds in total); when off, the whole tree appears at once.",
+			"settings.panel.aiMarker": "Add the AI tool marker to default mindmap names",
+			"settings.panel.aiMarkerHint": "On example: YYYYMMDD-HHmmss-DSH-project-notes.md; off example: YYYYMMDD-HHmmss-project-notes.md. The AI tool marker means the DSH host, not the model; it applies to default naming only, and an explicit name stays unchanged.",
+			"settings.group.approval": "Write confirmation",
+			"settings.approval.frequency": "Confirmation frequency",
+			"settings.approval.perOperation": "Confirm every time",
+			"settings.approval.session": "Once per session",
+			"settings.approval.off": "Turn off ordinary confirmation",
+			"settings.approval.sessionHint": "Without full access, after the first write to the current mindmap in this session, later ordinary updates do not ask again. Switching files or sessions asks again.",
+			"settings.approval.offHint": "Without full access, ordinary updates no longer prompt; renaming, clearing, and broad rewrites still ask for confirmation.",
+			"settings.approval.perOperationHint": "Without full access, every write asks for confirmation.",
+			"settings.approval.fullAccessHint": "When DSH explicitly grants full file access, creating, updating, renaming, clearing, and broad rewrites do not ask for extra plugin confirmation; path, name-collision, and revision conflict checks remain. Disabling approval prompts alone does not grant file access and does not bypass other host approval decisions.",
+			"settings.approval.statusHint": "The authorization status is shown in the current mindmap workspace; you can revoke this session's ordinary write authorization there.",
+
+			"tree.inboxLabel": "Mindmap inbox (.mindmaps)",
+			"tree.workingDir": "Working directory",
+			"tree.refresh": "Refresh",
+			"tree.refreshing": "Reading…",
+			"tree.openMindmapTitle": "Open mindmap: {path}",
+			"tree.createInDir": "New Markdown mindmap in this folder",
+			"tree.createInInbox": "New mindmap in the mindmap inbox",
+			"tree.filledHint": "Command filled into the chat input",
+			"tree.copiedHint": "Command copied to the clipboard; paste it into the chat input",
+			"tree.refreshedHint": "Refreshed \"{name}\"",
+			"tree.openedHint": "Opened \"{name}\" directly; send an open command if you want AI editing",
+			"tree.draftKeptHint": "Kept your chat draft and opened the file; the open command was copied to the clipboard",
+			"tree.manualSendHint": "File opened; send this manually: {text}",
+			"tree.readError": "Failed to read mindmap: {message}",
+			"tree.readFailedHint": "Direct read failed; retry or ask AI to open the file",
+			"tree.readDocUnavailable": "Read-only document access is unavailable",
+			"tree.listTreeUnavailable": "Directory tree access is unavailable",
+			"tree.treeReadError": "Failed to read directory tree: {message}",
+			"tree.readingWorkspace": "Reading the working directory…",
+			"tree.empty": "The directory tree is empty. Right-click the blank area to create a mindmap, or tell AI \"open a mindmap\".",
+			"tree.aiOpening": "AI is opening the mindmap…",
+			"tree.openFailed": "AI failed to open: {message}",
+			"tree.loadFailed": "Read failed: {message}",
+			"tree.openTimeout": "Timed out waiting for AI to open (about 30 seconds with no result)",
+			"tree.retryOpen": "Retry open",
+			"tree.timeoutHint": "If it does not open, ask in chat: \"open <filename>\"",
+
+			"workspace.focusLimitNotice": "Automatic focus sync reached this session's limit and stopped quietly; ask in chat if you need a mindmap opened",
+			"workspace.export": "Export image",
+			"workspace.exporting": "Exporting…",
+			"workspace.copyTitle": "Copy the current mindmap's Markdown source to the clipboard",
+			"workspace.copy": "Copy full text",
+			"workspace.copying": "Copying…",
+			"workspace.copied": "Copied ✓",
+			"workspace.refreshTitle": "Reload the current mindmap from disk, keeping your chat draft",
+			"workspace.refreshing": "Refreshing…",
+			"workspace.refresh": "Refresh mindmap",
+			"workspace.approvalTitle": "Authorization is scoped to the current session and mindmap file",
+			"workspace.approved": "Writes allowed in this session",
+			"workspace.notApproved": "Not authorized in this session",
+			"workspace.revoke": "Revoke authorization",
+			"workspace.sidebarTreeTab": "Mindmap list",
+			"workspace.directoryTab": "Directory",
+			"workspace.refreshTabSidebar": "Refresh mindmap list",
+			"workspace.refreshTabStandalone": "Refresh directory tree",
+			"workspace.closeMindmap": "Close mindmap",
+			"workspace.closePanel": "Collapse mindmap panel",
+			"workspace.parseFailed": "Failed to parse mindmap: {message}",
+			"workspace.parseFailedHint": "The original file is unchanged; switch back to the directory or ask AI to fix it and reopen.",
+
+			"canvas.searchTitle": "Search nodes (⌘/Ctrl+F)",
+			"canvas.searchAria": "Search nodes",
+			"canvas.zoomOut": "Zoom out",
+			"canvas.zoomIn": "Zoom in",
+			"canvas.fitTitle": "Fit canvas (keeps text readable at ≥12px; scroll for what does not fit)",
+			"canvas.fit": "Fit",
+			"canvas.fitAllTitle": "Fit the whole map (may go below 12px; minimum 25%, very large maps still scroll)",
+			"canvas.fitAll": "Whole map",
+			"canvas.searchPlaceholder": "Search nodes…",
+			"canvas.searchInputAria": "Search node text in the current mindmap",
+			"canvas.searchInputTitle": "Search node text in the current mindmap (Enter: next, Shift+Enter: previous, Esc: close)",
+			"canvas.notFound": "No matches",
+			"canvas.prevMatchTitle": "Previous match (Shift+Enter)",
+			"canvas.prevMatchAria": "Previous match",
+			"canvas.nextMatchTitle": "Next match (Enter)",
+			"canvas.nextMatchAria": "Next match",
+			"canvas.closeSearchTitle": "Close search (Esc)",
+			"canvas.closeSearchAria": "Close search",
+
+			"node.placeholder": "To be filled",
+			"nodeMenu.chatTitle": "Send this node's path and content to the current conversation to keep chatting about it",
+			"nodeMenu.chatSending": "Sending…",
+			"nodeMenu.chat": "Chat with AI about this node",
+			"nodeMenu.textTitle": "Copy this node and all of its children as indented text",
+			"nodeMenu.text": "Copy node and children as text",
+			"nodeMenu.selfTitle": "Copy only this node's own full text, without its path or children",
+			"nodeMenu.self": "Copy this node's text",
+			"nodeMenu.pathTitle": "Copy the path from the root to this node to the clipboard; nodes are joined with --->",
+			"nodeMenu.path": "Copy node path",
+			"nodeMenu.copyTitle": "Render this node and all of its descendants as PNG and copy to the clipboard",
+			"nodeMenu.copy": "Copy as image",
+			"nodeMenu.exportTitle": "Render this node and all of its descendants as PNG and download as a file",
+			"nodeMenu.export": "Export as image",
+			"nodeMenu.copying": "Copying…",
+			"nodeMenu.exporting": "Exporting…",
+
+			"codePanel.text": "Text block",
+			"codePanel.md": "Markdown block",
+			"codePanel.list": "List block",
+			"codePanel.quote": "Quote block",
+			"codePanel.fullText": "Full text",
+
+			"render.codeHoverHint": "(hover to see full text)",
+			"render.collapseExpand": "Expand subtree ({count} nodes hidden)",
+			"render.collapse": "Collapse subtree",
+
+			"error.chatUnavailable": "This conversation does not support sending a node focus message automatically",
+			"error.draftBlocksChat": "The chat input has unsent content or its draft cannot be read; handle it before chatting about this node",
+
+			"export.tooLarge": "The mindmap image is too large; export a smaller range and retry",
+			"export.renderFailed": "Failed to render mindmap SVG",
+			"export.copyTextUnsupported": "Copying text is not supported in this environment",
+			"export.copyImageUnsupported": "Copying images is not supported in this environment; use \"Export as image\" instead",
+			"export.pngFailed": "PNG generation failed",
+			"export.copyImageFailed": "Failed to copy image: {message}. Try \"Export as image\" instead",
+		});
+
+		/** 当前宿主 locale 服务；未注入或旧宿主为 null 时回退内置中文词典。 */
+		let localeService = null;
+		let localeBound = null;
+
+		function locateLocaleService(ctx) {
+			try {
+				const direct = ctx && ctx.locale;
+				if (direct && typeof direct.register === "function") return direct;
+			} catch {
+				// 注入守卫可能拒绝读取：下方走 ctx.get 可选查取。
+			}
+			try {
+				const viaGet = ctx && typeof ctx.get === "function" ? ctx.get("locale") : null;
+				if (viaGet && typeof viaGet.register === "function") return viaGet;
+			} catch {
+				// 服务不可用：回退内置词典。
+			}
+			return null;
+		}
+
+		function bindLocaleService(service) {
+			localeService = service || null;
+			localeBound = null;
+			if (!localeService || typeof localeService.bind !== "function") return;
+			try {
+				const bound = localeService.bind(LOCALE_NS);
+				if (typeof bound === "function") localeBound = bound;
+			} catch {
+				// bind 失败（旧宿主形态）：t() 走内置词典回退。
+			}
+		}
+
+		/** locale 快照 revision：MindmapSidebarTab（非 slot 渲染）据此实时跟随语言切换。 */
+		function localeRevision() {
+			try {
+				if (!localeService || typeof localeService.getSnapshot !== "function") return 0;
+				const snapshot = localeService.getSnapshot();
+				if (!snapshot) return 0;
+				if (typeof snapshot.revision === "number") return snapshot.revision;
+				// 旧实现没有 revision 时退回 active：语言变化仍能触发重渲染。
+				return typeof snapshot.active === "string" ? snapshot.active : 0;
+			} catch {
+				return 0;
+			}
+		}
+
+		function subscribeLocale(listener) {
+			if (!localeService || typeof localeService.subscribe !== "function") return () => {};
+			try {
+				const off = localeService.subscribe(listener);
+				return typeof off === "function" ? off : () => {};
+			} catch {
+				return () => {};
+			}
+		}
+
+		function activeLocaleId() {
+			try {
+				if (!localeService || typeof localeService.getSnapshot !== "function") return "";
+				const snapshot = localeService.getSnapshot();
+				return snapshot && typeof snapshot.active === "string" ? snapshot.active : "";
+			} catch {
+				return "";
+			}
+		}
+
+		function fallbackLocaleDict() {
+			// 无 locale 服务（旧宿主/测试桩）：固定回退中文基线词典。
+			if (!localeService) return LOCALE_ZH;
+			// 有其他语言但没有对应词典时，按 DSH 的回退链落到 en。
+			return activeLocaleId().toLowerCase().startsWith("zh") ? LOCALE_ZH : LOCALE_EN;
+		}
+
+		function interpolateLocale(template, params) {
+			if (!params) return template;
+			return String(template).replace(/\{(\w+)\}/g, (match, name) => (name in params ? String(params[name]) : match));
+		}
+
+		/**
+		 * 命名空间 dsh-mindmap 的翻译入口。优先用 DSH locale 服务的绑定翻译
+		 * （读当前语言，词典由 register 注入）；服务缺失或未命中时回落内置词典。
+		 */
+		function t(key, params) {
+			if (localeBound) {
+				try {
+					const value = localeBound(key, params);
+					if (typeof value === "string" && value !== key) return value;
+				} catch {
+					// 绑定翻译异常：走内置回退。
+				}
+			}
+			const dict = fallbackLocaleDict();
+			const template = dict[key] !== undefined ? dict[key] : LOCALE_ZH[key];
+			if (template === undefined) return key;
+			return interpolateLocale(template, params);
+		}
+
+		/**
+		 * apply 时调用：注册 zh/en 词典并绑定翻译。ctx.effect 可用时把注销
+		 * 挂到插件生命周期；locale 不可用或注册异常只回退中文词典，不阻止激活。
+		 */
+		function registerLocaleDictionaries(ctx) {
+			const service = locateLocaleService(ctx);
+			bindLocaleService(service);
+			if (!service) return () => {};
+			const run = () => {
+				let dispose = null;
+				try {
+					const result = service.register(LOCALE_NS, { zh: LOCALE_ZH, en: LOCALE_EN });
+					if (typeof result === "function") dispose = result;
+				} catch (error) {
+					if (typeof console !== "undefined" && console && typeof console.warn === "function") {
+						console.warn("[dsh-mindmap] locale dictionary registration failed; using built-in fallback:", error);
+					}
+				}
+				return () => {
+					if (typeof dispose === "function") {
+						try { dispose(); } catch { /* 已注销 */ }
+					}
+					if (localeService === service) bindLocaleService(null);
+				};
+			};
+			if (typeof ctx.effect === "function") {
+				try {
+					const result = ctx.effect(run, "dsh-mindmap: locale dictionaries");
+					if (typeof result === "function") return result;
+					return () => {};
+				} catch {
+					// effect 不可用：直接执行，避免 locale 注册被吞。
+				}
+			}
+			try {
+				const dispose = run();
+				return typeof dispose === "function" ? dispose : () => {};
+			} catch {
+				return () => {};
+			}
+		}
+		//#endregion
 
 		//#region 皮肤层：令牌注册表 + 回退链 + 节点样式解析（002 规范 §7/§5）
 		/**
@@ -135,6 +588,20 @@ window.__ModuleLoader__.load({
 				current = entry.fallback;
 			}
 			return null;
+		}
+
+		/**
+		 * 布局方向：树向哪个方向生长。horizontal = 根在左、子节点向右分层
+		 *（历史行为，默认）；vertical = 根在顶、子节点向下分层（组织结构图形态）。
+		 * 归一化刻意收得很紧——未知值一律回落 horizontal，旧设置读不到时行为不变。
+		 */
+		function normalizeLayoutDirection(value) {
+			return value === "vertical" ? "vertical" : "horizontal";
+		}
+
+		/** 该主题是否纵向布局（渲染与导出共用同一判据，避免两处各写一遍）。 */
+		function isVerticalLayout(theme) {
+			return normalizeLayoutDirection(theme && theme.layoutDirection) === "vertical";
 		}
 
 		/**
@@ -1147,12 +1614,11 @@ window.__ModuleLoader__.load({
 
 		//#region 036 脑图收件箱：默认目录的显示文案与新建入口（纯函数）
 		const DEFAULT_MINDMAP_DIR = ".mindmaps";
-		const DEFAULT_MINDMAP_DIR_LABEL = "脑图收件箱（.mindmaps）";
 
 		/** 目录树显示名：点号目录看着像工具残留，收件箱给一句人话（真实路径仍在 title 上）。 */
 		function treeDirLabel(name) {
 			const raw = String(name ?? "");
-			return raw === DEFAULT_MINDMAP_DIR ? DEFAULT_MINDMAP_DIR_LABEL : raw;
+			return raw === DEFAULT_MINDMAP_DIR ? t("tree.inboxLabel") : raw;
 		}
 
 		/** 脑图入口直接路由到原生工具，不让通用技能发现把请求带到其它宿主。 */
@@ -1170,7 +1636,7 @@ window.__ModuleLoader__.load({
 		}
 
 		function treeCreateLabel(relDirectory) {
-			return String(relDirectory ?? "").trim() ? "在此目录新建 Markdown 脑图" : "在脑图收件箱新建脑图";
+			return String(relDirectory ?? "").trim() ? t("tree.createInDir") : t("tree.createInInbox");
 		}
 		//#endregion
 
@@ -1215,10 +1681,10 @@ window.__ModuleLoader__.load({
 		/** 037 节点焦点消息：保护现有草稿后，原子地写入并提交到当前 DSH 对话。 */
 		function submitNodeFocusMessage(inputActions, text, readInputState) {
 			if (!inputActions || typeof inputActions.setDraft !== "function" || typeof inputActions.submit !== "function") {
-				throw new Error("当前对话不支持自动发送节点焦点消息");
+				throw new Error(t("error.chatUnavailable"));
 			}
 			if (draftBlocksAutoSend(inputActions, readInputState)) {
-				throw new Error("当前聊天框有未发送内容，或暂时无法读取草稿；请保留并处理后再围绕节点聊天");
+				throw new Error(t("error.draftBlocksChat"));
 			}
 			inputActions.setDraft(String(text ?? ""));
 			inputActions.submit();
@@ -1606,7 +2072,7 @@ window.__ModuleLoader__.load({
 				const h = Math.max(EXPORT.lineHeight, rowH.reduce((a, b) => a + b, 0));
 				return { w, h, style, table: { rows, cols, cellInner, cellLines, rowH } };
 			}
-			const label = node.kind === "placeholder" ? "待填写" : exportBlock(node).text;
+			const label = node.kind === "placeholder" ? t("node.placeholder") : exportBlock(node).text;
 			const widest = Math.max(0, ...String(label).split("\n").map((line) => measureExportText(line, EXPORT.fontSize, style.weight, style.mono)));
 			// 左右内距 + 引用块的竖条；+2 是测量与光栅化的安全余量。
 			const chrome = EXPORT.padX * 2 + (node.kind === "quote" ? 3 : 0);
@@ -1632,7 +2098,7 @@ window.__ModuleLoader__.load({
 				style: size.style,
 				table: size.table,
 				lines: size.lines,
-				text: node.kind === "placeholder" ? "待填写" : exportBlock(node).text,
+				text: node.kind === "placeholder" ? t("node.placeholder") : exportBlock(node).text,
 				w: size.w,
 				h: size.h,
 				children: [],
@@ -1642,14 +2108,20 @@ window.__ModuleLoader__.load({
 		}
 
 		/**
-		 * 布局 + 生成导出用 SVG 字符串。左→右分层：同层节点左缘对齐成列
-		 * （列位由层号决定，盒宽仍按内容自适应），叶子自上而下占行，
-		 * 父节点垂直居中于其子块；连线为水平贝塞尔。
+		 * 布局 + 生成导出用 SVG 字符串。两种生长方向共用同一套坐标契约
+		 *（entry.x 恒为左缘、entry.y 恒为竖直中心），绘制段无需感知方向：
+		 * - horizontal（默认）：左→右分层，同层节点左缘对齐成列（列位由层号决定，
+		 *   盒宽仍按内容自适应），叶子自上而下占行，父节点垂直居中于其子块；
+		 *   连线为水平贝塞尔（父盒右缘 → 子盒左缘）。
+		 * - vertical：上→下分层，同层节点上缘对齐成行（行位由层号决定，
+		 *   盒高仍按内容自适应），叶子自左而右占列，父节点水平居中于其子块；
+		 *   连线为竖直贝塞尔（父盒下缘中点 → 子盒上缘中点）。
 		 * 019：盒高随内容生长（表格/引用画专属形态）；色值取主题静态亮色快照
 		 *（导出 SVG 走 data-URL，宿主 CSS 变量不可用）。
 		 */
-		function buildExportSvg(tree, themeName) {
+		function buildExportSvg(tree, themeName, layoutDirection) {
 			const palette = exportPalette(themeName);
+			const vertical = normalizeLayoutDirection(layoutDirection) === "vertical";
 			const entries = [];
 			const root = exportEntryOf(tree, 0, null);
 			const collect = (entry) => {
@@ -1657,51 +2129,102 @@ window.__ModuleLoader__.load({
 				for (const child of entry.children) collect(child);
 			};
 			collect(root);
-			// 列宽：同层取最宽者；列位由层号决定——各层左缘对齐，盒宽可各不相同。
-			const colW = [];
-			for (const entry of entries) colW[entry.depth] = Math.max(colW[entry.depth] || 0, entry.w);
-			const colX = [];
-			let cursorX = EXPORT.pad;
-			for (let depth = 0; depth < colW.length; depth += 1) {
-				colX[depth] = cursorX;
-				cursorX += colW[depth] + EXPORT.hGap;
-			}
-			// 高度：自底向上算块高（子块叠放 + 间距）；父盒比子块高时以父盒为准。
-			const computeBlock = (entry) => {
-				let stack = 0;
-				for (const child of entry.children) stack += computeBlock(child);
-				if (entry.children.length) stack += EXPORT.vGap * (entry.children.length - 1);
-				entry.stackH = stack;
-				entry.blockH = Math.max(stack, entry.h);
-				return entry.blockH;
-			};
-			computeBlock(root);
-			// 放置：自顶向下分块顶，节点竖直居中于自己的块。
-			const place = (entry, blockTop) => {
-				entry.x = colX[entry.depth];
-				entry.y = blockTop + entry.blockH / 2;
-				if (!entry.children.length) return;
-				const offset = (entry.blockH - entry.stackH) / 2;
-				let top = blockTop + offset;
-				for (const child of entry.children) {
-					place(child, top);
-					top += child.blockH + EXPORT.vGap;
+			let width;
+			let height;
+			if (vertical) {
+				// 行高：同层取最高者；行位由层号决定——各层上缘对齐，盒高可各不相同。
+				const rowH = [];
+				for (const entry of entries) rowH[entry.depth] = Math.max(rowH[entry.depth] || 0, entry.h);
+				const rowY = [];
+				let cursorY = EXPORT.pad;
+				for (let depth = 0; depth < rowH.length; depth += 1) {
+					rowY[depth] = cursorY;
+					cursorY += rowH[depth] + EXPORT.vGap;
 				}
-			};
-			place(root, EXPORT.pad);
-			const width = colX[colX.length - 1] + colW[colW.length - 1] + EXPORT.pad;
-			const height = root.blockH + EXPORT.pad * 2;
+				// 宽度：自底向上算块宽（子块横排 + 间距）；父盒比子块宽时以父盒为准。
+				const computeBlock = (entry) => {
+					let stack = 0;
+					for (const child of entry.children) stack += computeBlock(child);
+					if (entry.children.length) stack += EXPORT.hGap * (entry.children.length - 1);
+					entry.stackW = stack;
+					entry.blockW = Math.max(stack, entry.w);
+					return entry.blockW;
+				};
+				computeBlock(root);
+				// 放置：自左向右分块左缘，节点水平居中于自己的块；同层上缘对齐。
+				const place = (entry, blockLeft) => {
+					entry.x = blockLeft + (entry.blockW - entry.w) / 2;
+					entry.y = rowY[entry.depth] + entry.h / 2;
+					if (!entry.children.length) return;
+					const offset = (entry.blockW - entry.stackW) / 2;
+					let left = blockLeft + offset;
+					for (const child of entry.children) {
+						place(child, left);
+						left += child.blockW + EXPORT.hGap;
+					}
+				};
+				place(root, EXPORT.pad);
+				width = root.blockW + EXPORT.pad * 2;
+				height = entries.reduce((mx, entry) => Math.max(mx, entry.y + entry.h / 2), 0) + EXPORT.pad;
+			} else {
+				// 列宽：同层取最宽者；列位由层号决定——各层左缘对齐，盒宽可各不相同。
+				const colW = [];
+				for (const entry of entries) colW[entry.depth] = Math.max(colW[entry.depth] || 0, entry.w);
+				const colX = [];
+				let cursorX = EXPORT.pad;
+				for (let depth = 0; depth < colW.length; depth += 1) {
+					colX[depth] = cursorX;
+					cursorX += colW[depth] + EXPORT.hGap;
+				}
+				// 高度：自底向上算块高（子块叠放 + 间距）；父盒比子块高时以父盒为准。
+				const computeBlock = (entry) => {
+					let stack = 0;
+					for (const child of entry.children) stack += computeBlock(child);
+					if (entry.children.length) stack += EXPORT.vGap * (entry.children.length - 1);
+					entry.stackH = stack;
+					entry.blockH = Math.max(stack, entry.h);
+					return entry.blockH;
+				};
+				computeBlock(root);
+				// 放置：自顶向下分块顶，节点竖直居中于自己的块。
+				const place = (entry, blockTop) => {
+					entry.x = colX[entry.depth];
+					entry.y = blockTop + entry.blockH / 2;
+					if (!entry.children.length) return;
+					const offset = (entry.blockH - entry.stackH) / 2;
+					let top = blockTop + offset;
+					for (const child of entry.children) {
+						place(child, top);
+						top += child.blockH + EXPORT.vGap;
+					}
+				};
+				place(root, EXPORT.pad);
+				width = colX[colX.length - 1] + colW[colW.length - 1] + EXPORT.pad;
+				height = root.blockH + EXPORT.pad * 2;
+			}
 			const parts = [];
 			parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="${EXPORT.fontFamily}">`);
 			parts.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="${palette.canvasBg}"/>`);
 			for (const entry of entries) {
 				if (!entry.parent) continue;
-				const x1 = entry.parent.x + entry.parent.w;
-				const y1 = entry.parent.y;
-				const x2 = entry.x;
-				const y2 = entry.y;
-				const mid = (x1 + x2) / 2;
-				parts.push(`<path d="M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}" fill="none" stroke="${palette.connector}" stroke-width="1.5"/>`);
+				let d;
+				if (vertical) {
+					// 纵向：父盒下缘中点 → 子盒上缘中点，控制点取 y 中点。
+					const x1 = entry.parent.x + entry.parent.w / 2;
+					const y1 = entry.parent.y + entry.parent.h / 2;
+					const x2 = entry.x + entry.w / 2;
+					const y2 = entry.y - entry.h / 2;
+					const mid = (y1 + y2) / 2;
+					d = `M ${x1} ${y1} C ${x1} ${mid}, ${x2} ${mid}, ${x2} ${y2}`;
+				} else {
+					const x1 = entry.parent.x + entry.parent.w;
+					const y1 = entry.parent.y;
+					const x2 = entry.x;
+					const y2 = entry.y;
+					const mid = (x1 + x2) / 2;
+					d = `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
+				}
+				parts.push(`<path d="${d}" fill="none" stroke="${palette.connector}" stroke-width="1.5"/>`);
 			}
 			for (const entry of entries) {
 				const node = entry.node;
@@ -1752,7 +2275,7 @@ window.__ModuleLoader__.load({
 			const w = Math.max(1, Math.ceil(width));
 			const h = Math.max(1, Math.ceil(height));
 			if (!Number.isFinite(w) || !Number.isFinite(h) || w > EXPORT.maxCanvasDimension || h > EXPORT.maxCanvasDimension || w * h > EXPORT.maxCanvasPixels) {
-				throw new Error("脑图图片过大，请缩小导出范围后重试");
+				throw new Error(t("export.tooLarge"));
 			}
 			return { width: w, height: h };
 		}
@@ -1764,7 +2287,7 @@ window.__ModuleLoader__.load({
 			const img = new Image();
 			await new Promise((resolve, reject) => {
 				img.onload = () => resolve();
-				img.onerror = () => reject(new Error("脑图 SVG 渲染失败"));
+				img.onerror = () => reject(new Error(t("export.renderFailed")));
 				img.src = url;
 			});
 			const canvas = document.createElement("canvas");
@@ -1778,8 +2301,8 @@ window.__ModuleLoader__.load({
 		}
 
 		/** 浏览器侧导出：SVG → canvas → PNG 下载。tree 可为整树或任意子树（017）。 */
-		async function exportPng(tree, rootTitle, themeName) {
-			const { svg, width, height } = buildExportSvg(tree, themeName);
+		async function exportPng(tree, rootTitle, themeName, layoutDirection) {
+			const { svg, width, height } = buildExportSvg(tree, themeName, layoutDirection);
 			const canvas = await renderSvgToCanvas(svg, width, height);
 			const dataUrl = canvas.toDataURL("image/png");
 			const a = document.createElement("a");
@@ -1807,7 +2330,7 @@ window.__ModuleLoader__.load({
 			ta.select();
 			const ok = document.execCommand && document.execCommand("copy");
 			ta.remove();
-			if (!ok) throw new Error("当前环境不支持复制文本");
+			if (!ok) throw new Error(t("export.copyTextUnsupported"));
 		}
 
 		/**
@@ -1816,18 +2339,18 @@ window.__ModuleLoader__.load({
 		 * 异步渲染期间保持用户激活态（Chrome 契约）；环境不支持（非安全
 		 * 上下文等）或写入被拒时抛错，由菜单提示改用「导出为图片」。
 		 */
-		async function copyPng(tree, themeName) {
+		async function copyPng(tree, themeName, layoutDirection) {
 			if (typeof ClipboardItem === "undefined" || !navigator.clipboard || typeof navigator.clipboard.write !== "function") {
-				throw new Error("当前环境不支持复制图片，请改用「导出为图片」");
+				throw new Error(t("export.copyImageUnsupported"));
 			}
-			const { svg, width, height } = buildExportSvg(tree, themeName);
+			const { svg, width, height } = buildExportSvg(tree, themeName, layoutDirection);
 			const blobPromise = renderSvgToCanvas(svg, width, height).then((canvas) => new Promise((resolve, reject) => {
-				canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("PNG 生成失败"))), "image/png");
+				canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(t("export.pngFailed")))), "image/png");
 			}));
 			try {
 				await navigator.clipboard.write([new ClipboardItem({ "image/png": blobPromise })]);
 			} catch (error) {
-				throw new Error(`复制图片失败：${error?.message ?? error}。可改用「导出为图片」`);
+				throw new Error(t("export.copyImageFailed", { message: error?.message ?? error }));
 			}
 		}
 		//#endregion
@@ -1913,6 +2436,11 @@ window.__ModuleLoader__.load({
 			// 025：子列左距 16 + 折叠开关（16 宽 + 左右各 4 外距）= 折叠前的 40，
 			// 连线长度与既有版式保持一致。
 			childrenColumn: { display: "flex", flexDirection: "column", gap: "8px", marginLeft: "16px", minWidth: 0 },
+			// 纵向布局的镜像版式：节点盒与子行的主轴换成竖轴，子节点改为
+			// 横向平铺，间距 16 从 marginLeft 改挂 marginTop——两处数值刻意保持
+			// 与横向一致，切换方向时连线长度不变。
+			rowVertical: { display: "flex", flexDirection: "column", alignItems: "center", minWidth: 0 },
+			childrenRowVertical: { display: "flex", flexDirection: "row", gap: "8px", marginTop: "16px", alignItems: "flex-start", minWidth: 0 },
 			// 025 折叠开关：压在连线起点上的小圆钮，叶子节点不渲染。
 			collapseToggle: { flex: "none", width: "16px", height: "16px", margin: "0 4px", padding: 0, borderRadius: "50%", border: "1px solid var(--dsw-alias-border-l2)", background: "var(--dsw-alias-bg-layer-3)", color: "var(--dsw-alias-label-secondary)", font: "inherit", fontSize: "11px", lineHeight: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer", zIndex: 1 },
 			// 面板树连线层：正交折线（MarkGrove 的 orthogonalPath 风格），
@@ -2050,9 +2578,11 @@ window.__ModuleLoader__.load({
 					try {
 						const v = mindmapFace && typeof mindmapFace.readSettings === "function" ? await mindmapFace.readSettings() : null;
 						if (!alive) return;
-						if (v === null) setError("设置服务不可用：settings namespace 未注册或 connection 缺失");
+						if (v === null) setError(t("settings.loadError"));
 						setValue({
 							approvalMode: v && v.requireApproval === false ? "off" : v && ["per-operation", "session", "off"].includes(v.approvalMode) ? v.approvalMode : "session",
+							// 布局方向：未知值/旧设置读不到都回落横向。
+							layoutDirection: normalizeLayoutDirection(v && v.layoutDirection),
 							lineStyle: v && v.lineStyle === "curve" ? "curve" : "elbow",
 							cardStyle: v && v.cardStyle === "square" ? "square" : "rounded",
 							colorTheme: v && COLOR_THEMES[v.colorTheme] ? v.colorTheme : "ocean",
@@ -2075,10 +2605,10 @@ window.__ModuleLoader__.load({
 				setError("");
 				setNotice("");
 				try {
-					if (!mindmapFace || typeof mindmapFace.updateSettings !== "function") throw new Error("settings service unavailable");
+					if (!mindmapFace || typeof mindmapFace.updateSettings !== "function") throw new Error(t("settings.serviceUnavailable"));
 					await mindmapFace.updateSettings(patch);
 					settingsBus.bump(); // 通知脑图面板重读主题（面板常驻，open 不变）
-					setNotice("已保存");
+					setNotice(t("settings.saved"));
 					return true;
 				} catch (err) {
 					setError(String(err?.message ?? err));
@@ -2091,7 +2621,7 @@ window.__ModuleLoader__.load({
 			if (value === null) {
 				return (0, react_jsx_runtime.jsx)("div", { style: S.settingsWrap, children: error
 					? (0, react_jsx_runtime.jsx)("p", { style: S.settingsError, children: error })
-					: (0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: "正在读取设置…" }) });
+					: (0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: t("settings.loading") }) });
 			}
 
 			const setField = (patch) => {
@@ -2107,54 +2637,67 @@ window.__ModuleLoader__.load({
 				save({ defaultPanelWidth: value.defaultPanelWidth });
 			};
 			return (0, react_jsx_runtime.jsxs)("div", { style: S.settingsWrap, children: [
-				(0, react_jsx_runtime.jsx)("p", { style: S.settingsGroupTitle, children: "节点主题" }),
+				(0, react_jsx_runtime.jsx)("p", { style: S.settingsGroupTitle, children: t("settings.group.layout") }),
 				(0, react_jsx_runtime.jsxs)("div", { style: S.settingsGroup, children: [
 					(0, react_jsx_runtime.jsxs)("div", { style: S.settingsRow, children: [
-						(0, react_jsx_runtime.jsx)("span", { style: S.settingsLabel, children: "线" }),
+						(0, react_jsx_runtime.jsx)("span", { style: S.settingsLabel, children: t("settings.direction") }),
 						(0, react_jsx_runtime.jsx)(Segmented, {
-							options: [{ value: "elbow", label: "折线" }, { value: "curve", label: "曲线" }],
+							options: [{ value: "horizontal", label: t("settings.option.horizontal") }, { value: "vertical", label: t("settings.option.vertical") }],
+							value: value.layoutDirection,
+							disabled: saving,
+							onChange: (v) => setField({ layoutDirection: v }),
+						}),
+					] }),
+					(0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: t("settings.layoutHint") }),
+				] }),
+				(0, react_jsx_runtime.jsx)("p", { style: S.settingsGroupTitle, children: t("settings.group.theme") }),
+				(0, react_jsx_runtime.jsxs)("div", { style: S.settingsGroup, children: [
+					(0, react_jsx_runtime.jsxs)("div", { style: S.settingsRow, children: [
+						(0, react_jsx_runtime.jsx)("span", { style: S.settingsLabel, children: t("settings.theme.line") }),
+						(0, react_jsx_runtime.jsx)(Segmented, {
+							options: [{ value: "elbow", label: t("settings.option.elbow") }, { value: "curve", label: t("settings.option.curve") }],
 							value: value.lineStyle,
 							disabled: saving,
 							onChange: (v) => setField({ lineStyle: v }),
 						}),
 					] }),
 					(0, react_jsx_runtime.jsxs)("div", { style: S.settingsRow, children: [
-						(0, react_jsx_runtime.jsx)("span", { style: S.settingsLabel, children: "卡片" }),
+						(0, react_jsx_runtime.jsx)("span", { style: S.settingsLabel, children: t("settings.theme.card") }),
 						(0, react_jsx_runtime.jsx)(Segmented, {
-							options: [{ value: "rounded", label: "圆角" }, { value: "square", label: "直角" }],
+							options: [{ value: "rounded", label: t("settings.option.rounded") }, { value: "square", label: t("settings.option.square") }],
 							value: value.cardStyle,
 							disabled: saving,
 							onChange: (v) => setField({ cardStyle: v }),
 						}),
 					] }),
 					(0, react_jsx_runtime.jsxs)("div", { style: S.settingsRow, children: [
-						(0, react_jsx_runtime.jsx)("span", { style: S.settingsLabel, children: "颜色" }),
+						(0, react_jsx_runtime.jsx)("span", { style: S.settingsLabel, children: t("settings.theme.color") }),
 						(0, react_jsx_runtime.jsx)("div", { style: S.swatchRow, children: [
-							{ value: "ocean", label: "海洋蓝" },
-							{ value: "sunset", label: "落日橙" },
-							{ value: "forest", label: "森林绿" },
-						].map((t) => {
+							{ value: "ocean", label: t("settings.theme.ocean") },
+							{ value: "sunset", label: t("settings.theme.sunset") },
+							{ value: "forest", label: t("settings.theme.forest") },
+						].map((theme) => {
 							// 019：色点读令牌表（该主题的强标题强调色）。
-							const dot = resolveToken("color.accent.heading.strong", COLOR_THEMES[t.value]);
+							const dot = resolveToken("color.accent.heading.strong", COLOR_THEMES[theme.value]);
 							return (0, react_jsx_runtime.jsxs)("button", {
-								key: t.value,
+								key: theme.value,
 								type: "button",
-								style: value.colorTheme === t.value ? { ...S.swatchBtn, ...S.swatchActive } : S.swatchBtn,
+								style: value.colorTheme === theme.value ? { ...S.swatchBtn, ...S.swatchActive } : S.swatchBtn,
 								disabled: saving,
-								onClick: () => setField({ colorTheme: t.value }),
+								onClick: () => setField({ colorTheme: theme.value }),
 								children: [
 									(0, react_jsx_runtime.jsx)("span", { style: { ...S.swatchDot, background: dot } }),
-									t.label,
+									theme.label,
 								],
-							}, t.value);
+							}, theme.value);
 						}) }),
 					] }),
 				] }),
-				(0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: "主题改动在脑图面板下次打开时生效；背景色始终跟随全局主题。" }),
-				(0, react_jsx_runtime.jsx)("p", { style: S.settingsGroupTitle, children: "面板" }),
+				(0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: t("settings.themeHint") }),
+				(0, react_jsx_runtime.jsx)("p", { style: S.settingsGroupTitle, children: t("settings.group.panel") }),
 				(0, react_jsx_runtime.jsxs)("div", { style: S.settingsGroup, children: [
 					(0, react_jsx_runtime.jsxs)("div", { style: S.settingsRow, children: [
-						(0, react_jsx_runtime.jsx)("span", { style: S.settingsLabel, children: "默认宽度（%）" }),
+						(0, react_jsx_runtime.jsx)("span", { style: S.settingsLabel, children: t("settings.panel.defaultWidth") }),
 						(0, react_jsx_runtime.jsx)("input", {
 							type: "number",
 							min: 20,
@@ -2166,49 +2709,49 @@ window.__ModuleLoader__.load({
 							style: S.settingsInput,
 						}),
 					] }),
-					(0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: "范围 20~80。拖拽面板后的宽度会记住（localStorage）；清除本地记忆后回到这里配置的默认值。" }),
+					(0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: t("settings.panel.widthHint") }),
 					// 018 生长动画开关：每次更新后新增/变化节点逐个渐显；关掉即整棵直出。
 					(0, react_jsx_runtime.jsxs)("div", { style: S.settingsRow, children: [
-						(0, react_jsx_runtime.jsx)("span", { style: S.settingsLabel, children: "生长动画" }),
+						(0, react_jsx_runtime.jsx)("span", { style: S.settingsLabel, children: t("settings.panel.growthAnimation") }),
 						(0, react_jsx_runtime.jsx)(Segmented, {
-							options: [{ value: true, label: "开" }, { value: false, label: "关" }],
+							options: [{ value: true, label: t("settings.option.on") }, { value: false, label: t("settings.option.off") }],
 							value: value.growthAnimation,
 							disabled: saving,
 							onChange: (v) => setField({ growthAnimation: v }),
 						}),
 					] }),
-					(0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: "开启后，脑图每次更新的新增/变化节点会逐个渐显长出（总时长不超过 2 秒）；关闭则整棵树立刻完整显示。" }),
+					(0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: t("settings.panel.growthHint") }),
 					(0, react_jsx_runtime.jsxs)("div", { style: S.settingsRow, children: [
-						(0, react_jsx_runtime.jsx)("span", { style: S.settingsLabel, children: "默认脑图命名是否添加AI工具标记" }),
+						(0, react_jsx_runtime.jsx)("span", { style: S.settingsLabel, children: t("settings.panel.aiMarker") }),
 						(0, react_jsx_runtime.jsx)(Segmented, {
-							options: [{ value: true, label: "开" }, { value: false, label: "关" }],
+							options: [{ value: true, label: t("settings.option.on") }, { value: false, label: t("settings.option.off") }],
 							value: value.includeAIToolMarker,
 							disabled: saving,
 							onChange: (v) => setField({ includeAIToolMarker: v }),
 						}),
 					] }),
-					(0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: "开启例：YYYYMMDD-HHmmss-DSH-项目盘点.md；关闭例：YYYYMMDD-HHmmss-项目盘点.md。AI 工具标记指宿主 DSH，不是模型；只对默认命名生效，显式 name 不变。" }),
+					(0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: t("settings.panel.aiMarkerHint") }),
 				] }),
-				(0, react_jsx_runtime.jsx)("p", { style: S.settingsGroupTitle, children: "写入确认" }),
+				(0, react_jsx_runtime.jsx)("p", { style: S.settingsGroupTitle, children: t("settings.group.approval") }),
 				(0, react_jsx_runtime.jsxs)("div", { style: S.settingsGroup, children: [
 					(0, react_jsx_runtime.jsxs)("div", { style: S.settingsRow, children: [
-						(0, react_jsx_runtime.jsx)("span", { style: S.settingsLabel, children: "确认频率" }),
+						(0, react_jsx_runtime.jsx)("span", { style: S.settingsLabel, children: t("settings.approval.frequency") }),
 						(0, react_jsx_runtime.jsx)(Segmented, {
 							options: [
-								{ value: "per-operation", label: "每次确认" },
-								{ value: "session", label: "本会话一次" },
-								{ value: "off", label: "关闭普通确认" },
+								{ value: "per-operation", label: t("settings.approval.perOperation") },
+								{ value: "session", label: t("settings.approval.session") },
+								{ value: "off", label: t("settings.approval.off") },
 							],
 							value: value.approvalMode,
 							disabled: saving,
 							onChange: (v) => setField({ approvalMode: v }),
 						}),
 					] }),
-					(0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: value.approvalMode === "session" ? "非完全权限时，本会话首次写入当前脑图后，后续普通更新无需重复确认。切换文件或会话会重新确认。" : value.approvalMode === "off" ? "非完全权限时，普通更新不再弹窗；重命名、清空和大范围重写仍需确认。" : "非完全权限时，每次写入都会弹窗确认。" }),
-					(0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: "DSH 明确授予完全文件权限时，新建、更新、重命名、清空和大范围重写均不额外请求插件确认；路径、重名和版本冲突检查仍保留。仅关闭审批弹窗不等于授予文件权限，也不会绕过宿主的其他审批决定。" }),
-					value.approvalMode === "session" ? (0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: "授权状态显示在当前脑图工作区；可在那里撤销当前会话的普通写入授权。" }) : null,
+					(0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: value.approvalMode === "session" ? t("settings.approval.sessionHint") : value.approvalMode === "off" ? t("settings.approval.offHint") : t("settings.approval.perOperationHint") }),
+					(0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: t("settings.approval.fullAccessHint") }),
+					value.approvalMode === "session" ? (0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: t("settings.approval.statusHint") }) : null,
 				] }),
-				saving ? (0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: "保存中…" }) : null,
+				saving ? (0, react_jsx_runtime.jsx)("p", { style: S.settingsHint, children: t("settings.saving") }) : null,
 				notice ? (0, react_jsx_runtime.jsx)("p", { style: S.settingsNotice, children: notice }) : null,
 				error ? (0, react_jsx_runtime.jsx)("p", { style: S.settingsError, children: error }) : null,
 			] });
@@ -2410,12 +2953,12 @@ window.__ModuleLoader__.load({
 			}
 
 			const children = node.kind === "placeholder"
-				? "待填写"
+				? t("node.placeholder")
 				: node.kind === "table"
 					? renderTableBlock(node)
 					: renderInline(node.topic, node.id);
 			// 截断块的全文走浮层，原生 title 气泡会与之重复，故截断时不挂 title。
-			const title = node.kind === "code" ? `${node.topic}\n\n（悬停看全文）` : clamped ? undefined : node.topic;
+			const title = node.kind === "code" ? `${node.topic}\n\n${t("render.codeHoverHint")}` : clamped ? undefined : node.topic;
 			return (0, react_jsx_runtime.jsx)("div", {
 				ref: boxRef,
 				style,
@@ -2427,7 +2970,8 @@ window.__ModuleLoader__.load({
 			});
 		}
 
-		/** 左→右递归树：节点盒 + 右侧子节点列 + 连线层（015 支持折线/曲线两种线型）。 */
+		/** 递归树：节点盒 + 子节点列/行 + 连线层（015 支持折线/曲线两种线型；
+		 * 支持横向左→右与纵向上→下两种生长方向）。 */
 		function TreeRow(props) {
 			const { node, theme, onNodeContextMenu, reveal, selectedId, onCodePanel, collapsed, onToggleCollapse, matchIds, activeMatchId } = props;
 			// 025 折叠：纯视图态——markdown 资产不变，导出仍取完整子树。
@@ -2440,6 +2984,8 @@ window.__ModuleLoader__.load({
 			const overrides = COLOR_THEMES[theme && theme.colorTheme] || COLOR_THEMES.ocean;
 			const connectorColor = resolveToken("connector.color", overrides);
 			const connectorWidth = resolveToken("connector.width", overrides);
+			// 布局方向：测量回调与 JSX（主轴、子列/子行）都要用，故提在组件体上。
+			const vertical = isVerticalLayout(theme);
 			const rowRef = react.useRef(null);
 			const boxWrapRef = react.useRef(null);
 			const childRefs = react.useRef([]);
@@ -2453,9 +2999,10 @@ window.__ModuleLoader__.load({
 			// 隐藏。getBoundingClientRect 返回 10×zoom → 实测缩放因子。
 			const probeRef = react.useRef(null);
 
-			// 测量父盒右缘与各子节点包裹块的几何位置，画连线
-			// （折线 = M x1 y1 H midX V y2 H x2；曲线 = 贝塞尔水平切出）；
-			// 序列化比对防 setState 循环。
+			// 测量父盒与各子节点的几何位置，画连线。
+			// 横向：父盒右缘 → 子盒左缘（折线 = M x1 y1 H midX V y2 H x2；曲线 = 水平切出贝塞尔）；
+			// 纵向：父盒下缘中点 → 子盒上缘中点（折线 = M x1 y1 V midY H x2 V y2；
+			// 曲线 = 垂直切出贝塞尔）。序列化比对防 setState 循环。
 			react.useLayoutEffect(() => {
 				const rowEl = rowRef.current;
 				const boxEl = boxWrapRef.current;
@@ -2474,6 +3021,17 @@ window.__ModuleLoader__.load({
 						if (!ref) continue;
 						const c = ref.getBoundingClientRect();
 						// 视觉像素 → 行本地坐标（SVG 用户空间 = 本地空间）。
+						if (vertical) {
+							const x1 = (boxRect.left - rowRect.left + boxRect.width / 2) / scale;
+							const y1 = (boxRect.bottom - rowRect.top) / scale;
+							const x2 = (c.left - rowRect.left + c.width / 2) / scale;
+							const y2 = (c.top - rowRect.top) / scale;
+							const midY = (y1 + y2) / 2;
+							next.push(curve
+								? `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`
+								: `M ${x1} ${y1} V ${midY} H ${x2} V ${y2}`);
+							continue;
+						}
 						const x1 = (boxRect.right - rowRect.left) / scale;
 						const y1 = (boxRect.top - rowRect.top + boxRect.height / 2) / scale;
 						const x2 = (c.left - rowRect.left) / scale;
@@ -2506,7 +3064,7 @@ window.__ModuleLoader__.load({
 
 			// 016 点击聚焦标记：row = 该节点的整棵子树边界（盒+子列），node = 节点盒本身；
 				// 画布层用事件委托 closest 定位（递归树不逐层传回调）。
-				return (0, react_jsx_runtime.jsxs)("div", { ref: rowRef, "data-mindmap-row": "", style: { ...S.row, position: "relative" }, children: [
+				return (0, react_jsx_runtime.jsxs)("div", { ref: rowRef, "data-mindmap-row": "", style: { ...(vertical ? S.rowVertical : S.row), position: "relative" }, children: [
 				// 缩放探针（本地 10×10，隐形，点击穿透）。
 				(0, react_jsx_runtime.jsx)("div", { ref: probeRef, style: { position: "absolute", top: 0, left: 0, width: 10, height: 10, visibility: "hidden", pointerEvents: "none" } }),
 				layout.edges.length > 0 && layout.w > 0 && layout.h > 0
@@ -2555,7 +3113,7 @@ window.__ModuleLoader__.load({
 						type: "button",
 						"data-mindmap-collapse": "",
 						style: S.collapseToggle,
-						title: isCollapsed ? `展开子树（已隐藏 ${countDescendants(node)} 个节点）` : "折叠子树",
+						title: isCollapsed ? t("render.collapseExpand", { count: countDescendants(node) }) : t("render.collapse"),
 						"aria-expanded": isCollapsed ? "false" : "true",
 						onClick: (e) => {
 							e.preventDefault();
@@ -2566,7 +3124,7 @@ window.__ModuleLoader__.load({
 					})
 					: null,
 				hasChildren && !isCollapsed
-					? (0, react_jsx_runtime.jsx)("div", { style: S.childrenColumn, "data-mindmap-children": "", children: node.children.map((child, idx) => (0, react_jsx_runtime.jsx)("div", {
+					? (0, react_jsx_runtime.jsx)("div", { style: vertical ? S.childrenRowVertical : S.childrenColumn, "data-mindmap-children": "", children: node.children.map((child, idx) => (0, react_jsx_runtime.jsx)("div", {
 						key: child.id,
 						ref: (el) => {
 							childRefs.current[idx] = el;
@@ -3515,8 +4073,8 @@ window.__ModuleLoader__.load({
 						else if (mode === "text") await copyPlainText(nodeTreeText(target));
 						else if (mode === "self") await copyPlainText(nodeFullText(target));
 						else if (mode === "path") await copyPlainText(nodePathText(node, target));
-						else if (mode === "copy") await copyPng(target, theme && theme.colorTheme);
-						else await exportPng(target, target.topic, theme && theme.colorTheme);
+						else if (mode === "copy") await copyPng(target, theme && theme.colorTheme, theme && theme.layoutDirection);
+						else await exportPng(target, target.topic, theme && theme.colorTheme, theme && theme.layoutDirection);
 						setNodeMenu(null);
 					} catch (error) {
 						setNodeMenuError(String(error?.message ?? error));
@@ -3583,8 +4141,8 @@ window.__ModuleLoader__.load({
 						// 两模式（BS Tab / 独立面板）共用画布，一处实现双模式生效。
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "搜索节点（⌘/Ctrl+F）",
-							"aria-label": "搜索节点",
+							title: t("canvas.searchTitle"),
+							"aria-label": t("canvas.searchAria"),
 							"aria-expanded": searchOpen ? "true" : "false",
 							style: zoomBtnStyle("search", false),
 							onClick: () => (searchOpen ? closeSearch() : openSearch()),
@@ -3608,7 +4166,7 @@ window.__ModuleLoader__.load({
 						}),
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "缩小",
+							title: t("canvas.zoomOut"),
 							style: zoomBtnStyle("out", atMin),
 							disabled: atMin,
 							onClick: zoomOut,
@@ -3619,7 +4177,7 @@ window.__ModuleLoader__.load({
 						(0, react_jsx_runtime.jsx)("span", { style: S.zoomLabel, children: `${Math.round(zoom * 100)}%` }),
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "放大",
+							title: t("canvas.zoomIn"),
 							style: zoomBtnStyle("in", atMax),
 							disabled: atMax,
 							onClick: zoomIn,
@@ -3629,21 +4187,21 @@ window.__ModuleLoader__.load({
 						}),
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "适配画布（保持可读字号 ≥12px，放不下的部分滚动浏览）",
+							title: t("canvas.fitTitle"),
 							style: hover === "fit" ? { ...S.zoomFitBtn, ...S.zoomBtnHover } : S.zoomFitBtn,
 							onClick: refit,
 							onMouseEnter: () => setHover("fit"),
 							onMouseLeave: () => setHover((h) => (h === "fit" ? null : h)),
-							children: "适配",
+							children: t("canvas.fit"),
 						}),
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "尽量适应全图（可低于 12px；最低 25%，极大图仍需滚动）",
+							title: t("canvas.fitAllTitle"),
 							style: hover === "fitAll" ? { ...S.zoomFitBtn, ...S.zoomBtnHover } : S.zoomFitBtn,
 							onClick: fitWholeMap,
 							onMouseEnter: () => setHover("fitAll"),
 							onMouseLeave: () => setHover((h) => (h === "fitAll" ? null : h)),
-							children: "全图",
+							children: t("canvas.fitAll"),
 						}),
 					] }),
 					// 035 节点搜索条：缩放条正下方的紧凑浮层（同款容器/主题变量）。
@@ -3654,9 +4212,9 @@ window.__ModuleLoader__.load({
 							ref: searchInputRef,
 							type: "text",
 							value: searchQuery,
-							placeholder: "搜索节点…",
-							"aria-label": "搜索当前脑图的节点文字",
-							title: "搜索当前脑图的节点文字（Enter 下一个，Shift+Enter 上一个，Esc 关闭）",
+							placeholder: t("canvas.searchPlaceholder"),
+							"aria-label": t("canvas.searchInputAria"),
+							title: t("canvas.searchInputTitle"),
 							style: S.searchInput,
 							onChange: onQueryChange,
 							onKeyDown: (e) => {
@@ -3673,12 +4231,12 @@ window.__ModuleLoader__.load({
 							},
 						}),
 						(0, react_jsx_runtime.jsx)("span", { style: S.searchCount, "aria-live": "polite", children: searchMatches.length === 0
-							? (searchQuery.trim() ? "未找到" : "0 / 0")
+							? (searchQuery.trim() ? t("canvas.notFound") : "0 / 0")
 								: `${searchIndexSafe >= 0 ? searchIndexSafe + 1 : 0} / ${searchMatches.length}` }),
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "上一个匹配（Shift+Enter）",
-							"aria-label": "上一个匹配",
+							title: t("canvas.prevMatchTitle"),
+							"aria-label": t("canvas.prevMatchAria"),
 							style: zoomBtnStyle("sprev", searchMatches.length === 0),
 							disabled: searchMatches.length === 0,
 							onClick: () => stepSearch(-1),
@@ -3688,8 +4246,8 @@ window.__ModuleLoader__.load({
 						}),
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "下一个匹配（Enter）",
-							"aria-label": "下一个匹配",
+							title: t("canvas.nextMatchTitle"),
+							"aria-label": t("canvas.nextMatchAria"),
 							style: zoomBtnStyle("snext", searchMatches.length === 0),
 							disabled: searchMatches.length === 0,
 							onClick: () => stepSearch(1),
@@ -3699,8 +4257,8 @@ window.__ModuleLoader__.load({
 						}),
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							title: "关闭搜索（Esc）",
-							"aria-label": "关闭搜索",
+							title: t("canvas.closeSearchTitle"),
+							"aria-label": t("canvas.closeSearchAria"),
 							style: zoomBtnStyle("sclose", false),
 							onClick: closeSearch,
 							onMouseEnter: () => setHover("sclose"),
@@ -3716,17 +4274,17 @@ window.__ModuleLoader__.load({
 						children: [
 							(0, react_jsx_runtime.jsx)("div", {
 								style: S.nodeMenuHeader,
-								title: nodeMenu.node.topic || "待填写",
-								children: truncateForExport(nodeMenu.node.topic, 18) || "待填写",
+								title: nodeMenu.node.topic || t("node.placeholder"),
+								children: truncateForExport(nodeMenu.node.topic, 18) || t("node.placeholder"),
 							}),
 							(0, react_jsx_runtime.jsx)("button", {
 								type: "button",
 								style: nodeMenuItemStyle("chat"),
 								disabled: Boolean(nodeMenuBusy),
 								...nodeMenuHoverProps("chat"),
-								title: "把当前节点的定位路径与自身内容发送到当前对话，围绕该节点继续聊天",
+								title: t("nodeMenu.chatTitle"),
 								onClick: () => onNodeMenuAction("chat"),
-								children: nodeMenuBusy === "chat" ? "发送中…" : "围绕该节点与 AI 聊天",
+								children: nodeMenuBusy === "chat" ? t("nodeMenu.chatSending") : t("nodeMenu.chat"),
 							}),
 							// 020：标题与动作项之间拉一根分隔线。
 							(0, react_jsx_runtime.jsx)("div", { style: S.nodeMenuDivider }),
@@ -3735,45 +4293,45 @@ window.__ModuleLoader__.load({
 								style: nodeMenuItemStyle("text"),
 								disabled: Boolean(nodeMenuBusy),
 								...nodeMenuHoverProps("text"),
-								title: "把该节点及其全部子节点按层级缩进复制为文本",
+								title: t("nodeMenu.textTitle"),
 								onClick: () => onNodeMenuAction("text"),
-								children: nodeMenuBusy === "text" ? "复制中…" : "复制节点及子节点为文本",
+								children: nodeMenuBusy === "text" ? t("nodeMenu.copying") : t("nodeMenu.text"),
 							}),
 							(0, react_jsx_runtime.jsx)("button", {
 								type: "button",
 								style: nodeMenuItemStyle("self"),
 								disabled: Boolean(nodeMenuBusy),
 								...nodeMenuHoverProps("self"),
-								title: "只复制当前节点自身的完整文本，不包含路径和子节点",
+								title: t("nodeMenu.selfTitle"),
 								onClick: () => onNodeMenuAction("self"),
-								children: nodeMenuBusy === "self" ? "复制中…" : "复制当前节点文本内容",
+								children: nodeMenuBusy === "self" ? t("nodeMenu.copying") : t("nodeMenu.self"),
 							}),
 							(0, react_jsx_runtime.jsx)("button", {
 								type: "button",
 								style: nodeMenuItemStyle("path"),
 								disabled: Boolean(nodeMenuBusy),
 								...nodeMenuHoverProps("path"),
-								title: "把根节点到当前节点的路径复制到剪贴板，节点间使用 ---> 连接",
+								title: t("nodeMenu.pathTitle"),
 								onClick: () => onNodeMenuAction("path"),
-								children: nodeMenuBusy === "path" ? "复制中…" : "复制节点路径",
+								children: nodeMenuBusy === "path" ? t("nodeMenu.copying") : t("nodeMenu.path"),
 							}),
 							(0, react_jsx_runtime.jsx)("button", {
 								type: "button",
 								style: nodeMenuItemStyle("copy"),
 								disabled: Boolean(nodeMenuBusy),
 								...nodeMenuHoverProps("copy"),
-								title: "把该节点及其全部子孙渲染为 PNG 并复制到剪贴板",
+								title: t("nodeMenu.copyTitle"),
 								onClick: () => onNodeMenuAction("copy"),
-								children: nodeMenuBusy === "copy" ? "复制中…" : "复制为图片",
+								children: nodeMenuBusy === "copy" ? t("nodeMenu.copying") : t("nodeMenu.copy"),
 							}),
 							(0, react_jsx_runtime.jsx)("button", {
 								type: "button",
 								style: nodeMenuItemStyle("export"),
 								disabled: Boolean(nodeMenuBusy),
 								...nodeMenuHoverProps("export"),
-								title: "把该节点及其全部子孙渲染为 PNG 并下载为文件",
+								title: t("nodeMenu.exportTitle"),
 								onClick: () => onNodeMenuAction("export"),
-								children: nodeMenuBusy === "export" ? "导出中…" : "导出为图片",
+								children: nodeMenuBusy === "export" ? t("nodeMenu.exporting") : t("nodeMenu.export"),
 							}),
 							nodeMenuError ? (0, react_jsx_runtime.jsx)("p", { style: S.nodeMenuError, children: nodeMenuError }) : null,
 						],
@@ -3792,7 +4350,7 @@ window.__ModuleLoader__.load({
 						const isCode = pnode.kind === "code";
 						const label = isCode
 							? ((pnode.data && pnode.data.lang) || "code")
-							: `${({ text: "文本块", md: "Markdown 块", list: "列表块", quote: "引用块" })[pnode.kind] || pnode.kind} · 全文`;
+							: `${({ text: t("codePanel.text"), md: t("codePanel.md"), list: t("codePanel.list"), quote: t("codePanel.quote") })[pnode.kind] || pnode.kind} · ${t("codePanel.fullText")}`;
 						return (0, react_jsx_runtime.jsxs)("div", {
 							style: { ...(isCode ? S.codePanel : S.textPanel), left, top },
 							onMouseLeave: () => handleCodePanel(null),
@@ -3850,7 +4408,7 @@ window.__ModuleLoader__.load({
 			// 015 节点主题：面板每次可见、或设置总线 bump（设置页保存）时重读
 			// settings——面板常驻不卸载，光靠 visible 变化会漏掉「开着面板改设置」。
 			const settingsStamp = react.useSyncExternalStore(settingsBus.subscribe, settingsBus.get);
-			const [theme, setTheme] = react.useState({ lineStyle: "elbow", cardStyle: "rounded", colorTheme: "ocean", growthAnimation: true });
+			const [theme, setTheme] = react.useState({ layoutDirection: "horizontal", lineStyle: "elbow", cardStyle: "rounded", colorTheme: "ocean", growthAnimation: true });
 			const [approvalState, setApprovalState] = react.useState(null);
 			react.useEffect(() => {
 				if (!visible) return;
@@ -3858,6 +4416,8 @@ window.__ModuleLoader__.load({
 				mindmapFace.readSettings().then((v) => {
 					if (!v) return;
 					setTheme({
+						// 布局方向：旧设置/未知值一律回落横向（历史行为）。
+						layoutDirection: normalizeLayoutDirection(v.layoutDirection),
 						lineStyle: v.lineStyle === "curve" ? "curve" : "elbow",
 						cardStyle: v.cardStyle === "square" ? "square" : "rounded",
 						colorTheme: COLOR_THEMES[v.colorTheme] ? v.colorTheme : "ocean",
@@ -4068,7 +4628,7 @@ window.__ModuleLoader__.load({
 					//（notified 标记在模块级 store 里，跨重挂载不重复提示）。
 					if (focusGuard.shouldNotify(sessionId)) {
 						focusGuard.markNotified(sessionId);
-						setFocusNotice("自动焦点同步已达本会话上限，已静默停止；需要打开脑图请在聊天里直接说");
+						setFocusNotice(t("workspace.focusLimitNotice"));
 					}
 					return;
 				}
@@ -4084,7 +4644,7 @@ window.__ModuleLoader__.load({
 				setExporting(true);
 				setExportError("");
 				try {
-					await exportPng(tree, doc.rootTitle, theme && theme.colorTheme);
+					await exportPng(tree, doc.rootTitle, theme && theme.colorTheme, theme && theme.layoutDirection);
 				} catch (error) {
 					setExportError(String(error?.message ?? error));
 				} finally {
@@ -4132,7 +4692,7 @@ window.__ModuleLoader__.load({
 				try {
 					if (!draftBlocked() && inputActions && typeof inputActions.setDraft === "function") {
 						inputActions.setDraft(text);
-						setFilledHint("指令已填入聊天输入框");
+						setFilledHint(t("tree.filledHint"));
 						return;
 					}
 				} catch {
@@ -4140,7 +4700,7 @@ window.__ModuleLoader__.load({
 				}
 				if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
 					navigator.clipboard.writeText(text).catch(() => {});
-					setFilledHint("已复制指令到剪贴板，请粘贴到聊天输入框");
+					setFilledHint(t("tree.copiedHint"));
 					return;
 				}
 				setFilledHint(text);
@@ -4190,7 +4750,7 @@ window.__ModuleLoader__.load({
 					},
 				}));
 				try {
-					if (!mindmapFace || typeof mindmapFace.readDocument !== "function") throw new Error("只读文档能力不可用");
+					if (!mindmapFace || typeof mindmapFace.readDocument !== "function") throw new Error(t("tree.readDocUnavailable"));
 					const loaded = await mindmapFace.readDocument(sessionId, relPathWithin(fsTree.cwd, entry.path, entry.name));
 					if (!isCurrent()) return;
 					setLocalDocs((prev) => {
@@ -4198,7 +4758,7 @@ window.__ModuleLoader__.load({
 						if (!current) return prev;
 						return { ...prev, [entry.path]: { ...current, op: "local-read", error: null, content: String(loaded.content ?? ""), revision: loaded.revision ?? null, snapshotEventKey } };
 					});
-					setFilledHint(refresh ? `已刷新「${entry.name}」` : `已直接打开「${entry.name}」；需要 AI 编辑时可继续发送打开指令`);
+					setFilledHint(refresh ? t("tree.refreshedHint", { name: entry.name }) : t("tree.openedHint", { name: entry.name }));
 				} catch (error) {
 					if (!isCurrent()) return;
 					setLocalDocs((prev) => {
@@ -4206,8 +4766,8 @@ window.__ModuleLoader__.load({
 						if (!current || current.op !== "local") return prev;
 						return { ...prev, [entry.path]: { ...current, error: String(error?.message ?? error) } };
 					});
-					setExportError(`读取脑图失败：${String(error?.message ?? error)}`);
-					setFilledHint("直接读取失败，可重试或让 AI 打开该文件");
+					setExportError(t("tree.readError", { message: String(error?.message ?? error) }));
+					setFilledHint(t("tree.readFailedHint"));
 				} finally {
 					if (isCurrent()) setReadingPath(null);
 				}
@@ -4220,8 +4780,8 @@ window.__ModuleLoader__.load({
 				if (draftBlocked()) {
 					if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
 						navigator.clipboard.writeText(text).catch(() => {});
-						setFilledHint("已保留聊天草稿并打开文件；打开指令已复制到剪贴板");
-					} else setFilledHint(`文件已打开，请手动发送：${text}`);
+						setFilledHint(t("tree.draftKeptHint"));
+					} else setFilledHint(t("tree.manualSendHint", { text }));
 				}
 			}
 
@@ -4246,7 +4806,7 @@ window.__ModuleLoader__.load({
 				const key = path === undefined || path === null ? "" : path;
 				setFsTree((prev) => ({ ...prev, loading: { ...prev.loading, [key]: true }, error: null }));
 				try {
-					if (!mindmapFace || typeof mindmapFace.listTree !== "function") throw new Error("目录树能力不可用");
+					if (!mindmapFace || typeof mindmapFace.listTree !== "function") throw new Error(t("tree.listTreeUnavailable"));
 					const listing = await mindmapFace.listTree(sessionId, typeof path === "string" && path ? path : undefined);
 					if (generation !== treeGenerationRef.current) return false;
 					setFsTree((prev) => {
@@ -4388,7 +4948,7 @@ window.__ModuleLoader__.load({
 								},
 								onMouseEnter: () => setHoverKey(`refresh:${node.path}`),
 								onMouseLeave: () => setHoverKey((k) => (k === `refresh:${node.path}` ? null : k)),
-								children: Boolean(fsTree.loading[""]) ? "读取中…" : "刷新",
+								children: Boolean(fsTree.loading[""]) ? t("tree.refreshing") : t("tree.refresh"),
 							}) : null,
 						],
 					});
@@ -4436,7 +4996,7 @@ window.__ModuleLoader__.load({
 				return (0, react_jsx_runtime.jsxs)("div", {
 					key: entry.path,
 					style,
-					title: inactiveFile ? undefined : isMd ? `打开脑图：${entry.path}` : entry.path,
+					title: inactiveFile ? undefined : isMd ? t("tree.openMindmapTitle", { path: entry.path }) : entry.path,
 					"aria-disabled": inactiveFile ? true : undefined,
 					draggable: inactiveFile ? false : undefined,
 					// 纯展示文件仍接住事件，避免穿透到宿主或空白处的新建菜单。
@@ -4485,12 +5045,12 @@ window.__ModuleLoader__.load({
 				const localReadError = doc && doc.op === "local" && doc.error ? doc.error : null;
 				const failed = Boolean(docError || localReadError) || openTimedOut;
 				const message = docError
-					? `AI 打开失败：${docError.message}`
+					? t("tree.openFailed", { message: docError.message })
 					: localReadError
-						? `读取失败：${localReadError}`
+						? t("tree.loadFailed", { message: localReadError })
 					: openTimedOut
-						? "等待 AI 打开超时（约 30 秒无结果）"
-						: "AI 正在打开脑图…";
+						? t("tree.openTimeout")
+						: t("tree.aiOpening");
 				return (0, react_jsx_runtime.jsxs)("div", { style: S.loadingWrap, children: [
 					failed
 						? (0, react_jsx_runtime.jsx)("span", { style: S.loadingFailMark, children: "⚠" })
@@ -4521,10 +5081,10 @@ window.__ModuleLoader__.load({
 							type: "button",
 							style: S.retryBtn,
 							onClick: retryOpen,
-							children: "重试打开",
+							children: t("tree.retryOpen"),
 						})
 						: null,
-					(0, react_jsx_runtime.jsx)("p", { style: S.emptyHint, children: "若长时间未打开，可直接在聊天里说「打开 <文件名>」" }),
+					(0, react_jsx_runtime.jsx)("p", { style: S.emptyHint, children: t("tree.timeoutHint") }),
 				] });
 			}
 
@@ -4540,22 +5100,22 @@ window.__ModuleLoader__.load({
 					children: [
 						filledHint ? (0, react_jsx_runtime.jsx)("p", { style: S.emptyHint, children: filledHint }) : null,
 						fsTree.error ? (0, react_jsx_runtime.jsxs)("p", { style: S.treeError, children: [
-							`目录树读取失败：${fsTree.error} `,
+							`${t("tree.treeReadError", { message: fsTree.error })} `,
 							(0, react_jsx_runtime.jsx)("button", {
 								type: "button",
 								style: S.treeRefresh,
 								onClick: () => loadTree(undefined),
-								children: "刷新",
+								children: t("tree.refresh"),
 							}),
 						] }) : null,
 						treeRows.length === 0
 							? (0, react_jsx_runtime.jsxs)("p", { style: S.empty, children: [
-								rootLoading ? "正在读取工作目录…" : "目录树为空。右键空白处新建脑图，或直接对 AI 说「打开一个脑图」。",
+								rootLoading ? t("tree.readingWorkspace") : t("tree.empty"),
 								!rootLoading ? (0, react_jsx_runtime.jsx)("button", {
 									type: "button",
 									style: S.treeRefresh,
 									onClick: () => loadTree(undefined),
-									children: "刷新",
+									children: t("tree.refresh"),
 								}) : null,
 							] })
 							: (0, react_jsx_runtime.jsx)("div", { style: S.treeList, children: treeRows.map((row) => renderTreeRow(row)) }),
@@ -4595,7 +5155,7 @@ window.__ModuleLoader__.load({
 		style: S.action,
 		disabled: !tree || exporting || (doc && doc.op === "local"),
 		onClick: onExport,
-		children: exporting ? "导出中…" : "导出图片",
+		children: exporting ? t("workspace.exporting") : t("workspace.export"),
 	});
 	// 032 复制全文按钮（两种模式共用）：整篇 Markdown 原文写系统剪贴板，插在
 	// 导出按钮左侧；disabled 语义与导出一致（无树/复制中/本地占位不可复制）。
@@ -4604,8 +5164,8 @@ window.__ModuleLoader__.load({
 		style: S.action,
 		disabled: !tree || copying || (doc && doc.op === "local"),
 		onClick: onCopyText,
-		title: "把当前脑图的 Markdown 原文复制到剪贴板",
-		children: copying ? "复制中…" : copiedOk ? "已复制 ✓" : "复制全文",
+		title: t("workspace.copyTitle"),
+		children: copying ? t("workspace.copying") : copiedOk ? t("workspace.copied") : t("workspace.copy"),
 	});
 	const exportErrorSpan = exportError
 		? (0, react_jsx_runtime.jsx)("span", { style: { color: "var(--dsw-alias-label-error)", fontSize: "12px" }, children: exportError })
@@ -4614,18 +5174,18 @@ window.__ModuleLoader__.load({
 		type: "button", style: S.action,
 		disabled: !doc || readingPath !== null,
 		onClick: refreshDocument,
-		title: "从磁盘重新读取当前脑图，保留聊天草稿",
-		children: readingPath === doc?.path ? "刷新中…" : "刷新脑图",
+		title: t("workspace.refreshTitle"),
+		children: readingPath === doc?.path ? t("workspace.refreshing") : t("workspace.refresh"),
 	});
 	const approvalControls = approvalState && approvalState.mode === "session"
 		? (0, react_jsx_runtime.jsxs)("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", color: "var(--dsw-alias-label-tertiary)", fontSize: "12px" }, children: [
-			(0, react_jsx_runtime.jsx)("span", { title: "授权按当前会话与脑图文件隔离", children: approvalState.grantedDocuments > 0 ? "本会话已允许写入" : "本会话尚未授权" }),
-			(0, react_jsx_runtime.jsx)("button", { type: "button", style: S.action, disabled: approvalState.grantedDocuments === 0, onClick: revokeApproval, children: "撤销授权" }),
+			(0, react_jsx_runtime.jsx)("span", { title: t("workspace.approvalTitle"), children: approvalState.grantedDocuments > 0 ? t("workspace.approved") : t("workspace.notApproved") }),
+			(0, react_jsx_runtime.jsx)("button", { type: "button", style: S.action, disabled: approvalState.grantedDocuments === 0, onClick: revokeApproval, children: t("workspace.revoke") }),
 		] })
 		: null;
 
 	// 027 目录/列表标签文案：sidebar 模式叫「脑图列表」，standalone 模式叫「目录」。
-	const treeTabLabel = variant === "sidebar" ? "脑图列表" : "目录";
+	const treeTabLabel = variant === "sidebar" ? t("workspace.sidebarTreeTab") : t("workspace.directoryTab");
 	// 038 脑图区主体模式（目录 / 加载中 / 解析失败 / 画布）：判定抽成纯函数，两个 variant
 	// 共用同一份分派，不再各写一遍三元链；解析失败有独立分支，不再静默走目录。
 	// 四态常量见 render.js 的 BODY_MODE（mindmapBodyMode 返回值与其同源）。
@@ -4637,8 +5197,8 @@ window.__ModuleLoader__.load({
 	const parseErrorView = bodyMode === BODY_MODE.error
 		? (0, react_jsx_runtime.jsxs)("div", { style: S.loadingWrap, children: [
 			(0, react_jsx_runtime.jsx)("span", { style: S.loadingFailMark, children: "⚠" }),
-			(0, react_jsx_runtime.jsx)("p", { style: S.loadingErrorText, children: `脑图解析失败：${parseError}` }),
-			(0, react_jsx_runtime.jsx)("p", { style: S.loadingText, children: "原文件内容未改动；可切回目录查看，或让 AI 修正后重新打开。" }),
+			(0, react_jsx_runtime.jsx)("p", { style: S.loadingErrorText, children: t("workspace.parseFailed", { message: parseError }) }),
+			(0, react_jsx_runtime.jsx)("p", { style: S.loadingText, children: t("workspace.parseFailedHint") }),
 		] })
 		: null;
 
@@ -4651,7 +5211,7 @@ window.__ModuleLoader__.load({
 				(0, react_jsx_runtime.jsx)("button", {
 					type: "button",
 					style: active === TREE_TAB ? { ...S.sbTab, ...S.sbTabActive } : (hoverKey === TREE_TAB ? { ...S.sbTab, ...S.tabHover } : S.sbTab),
-					title: fsTree.cwd ?? "工作目录",
+					title: fsTree.cwd ?? t("tree.workingDir"),
 					onClick: () => setView("tree"),
 					onMouseEnter: () => setHoverKey(TREE_TAB),
 					onMouseLeave: () => setHoverKey((k) => (k === TREE_TAB ? null : k)),
@@ -4683,7 +5243,7 @@ window.__ModuleLoader__.load({
 						(0, react_jsx_runtime.jsx)("button", {
 							type: "button",
 							style: S.sbTabClose,
-							title: "关闭脑图",
+							title: t("workspace.closeMindmap"),
 							onClick: () => closeMindmap(shown),
 							children: "✕",
 						}),
@@ -4721,7 +5281,7 @@ window.__ModuleLoader__.load({
 							if (tabMenu.path === TREE_TAB) loadTree(undefined);
 							else closeMindmap(tabMenu.path);
 						},
-						children: tabMenu.path === TREE_TAB ? "刷新脑图列表" : "关闭脑图",
+						children: tabMenu.path === TREE_TAB ? t("workspace.refreshTabSidebar") : t("workspace.closeMindmap"),
 					}),
 				],
 			}) : null,
@@ -4741,7 +5301,7 @@ window.__ModuleLoader__.load({
 			onClose ? (0, react_jsx_runtime.jsx)("button", {
 				type: "button",
 				style: S.action,
-				title: "收起脑图面板",
+				title: t("workspace.closePanel"),
 				onClick: () => onClose(),
 				children: "✕",
 			}) : null,
@@ -4750,7 +5310,7 @@ window.__ModuleLoader__.load({
 			(0, react_jsx_runtime.jsx)("button", {
 				type: "button",
 				style: active === TREE_TAB ? { ...S.tab, ...S.tabActive } : (hoverKey === TREE_TAB ? { ...S.tab, ...S.tabHover } : S.tab),
-				title: fsTree.cwd ?? "工作目录",
+				title: fsTree.cwd ?? t("tree.workingDir"),
 				onClick: () => setView("tree"),
 				onMouseEnter: () => setHoverKey(TREE_TAB),
 				onMouseLeave: () => setHoverKey((k) => (k === TREE_TAB ? null : k)),
@@ -4782,7 +5342,7 @@ window.__ModuleLoader__.load({
 					(0, react_jsx_runtime.jsx)("button", {
 						type: "button",
 						style: S.tabClose,
-						title: "关闭脑图",
+						title: t("workspace.closeMindmap"),
 						onClick: () => closeMindmap(shown),
 						children: "✕",
 					}),
@@ -4814,7 +5374,7 @@ window.__ModuleLoader__.load({
 						if (tabMenu.path === TREE_TAB) loadTree(undefined);
 						else closeMindmap(tabMenu.path);
 					},
-					children: tabMenu.path === TREE_TAB ? "刷新目录树" : "关闭脑图",
+					children: tabMenu.path === TREE_TAB ? t("workspace.refreshTabStandalone") : t("workspace.closeMindmap"),
 				}),
 			],
 		}) : null,
@@ -5026,6 +5586,9 @@ window.__ModuleLoader__.load({
 		function MindmapSidebarTab(props) {
 			const { ctx, scope, visible } = props;
 			const sessionId = scope && scope.sessionId;
+			// 本组件由 Better Sidebar 直接渲染（不是 slot 出口），语言切换不经过
+			// slot 的 locale revision 订阅；自己订阅 locale 快照以实时更新文案。
+			react.useSyncExternalStore(subscribeLocale, localeRevision);
 
 			// 从 sessionStore 读头部槽位写入的会话数据（按 sessionId 隔离）。
 			// useCallback 保证 subscribe/getSnapshot 仅在 sessionId 变化时重建，
@@ -5049,7 +5612,7 @@ window.__ModuleLoader__.load({
 			if (!data) {
 				// MindmapSlot 尚未写入数据（Tab 先于会话激活打开）。
 				return (0, react_jsx_runtime.jsx)("div", { style: S.loadingWrap, children:
-					(0, react_jsx_runtime.jsx)("p", { style: SIDEBAR_STYLES.loadingText, children: "等待会话数据…" })
+					(0, react_jsx_runtime.jsx)("p", { style: SIDEBAR_STYLES.loadingText, children: t("app.tabLoading") })
 				});
 			}
 
@@ -5216,12 +5779,12 @@ window.__ModuleLoader__.load({
 				// sidebar 模式：M 按钮调 openTab 聚焦 Better Sidebar Tab，不渲染独立面板。
 				return (0, react_jsx_runtime.jsx)(react.Fragment, { children: (0, react_jsx_runtime.jsxs)("button", {
 					type: "button",
-					title: "脑图面板：展开 / 收起",
+					title: t("app.togglePanel"),
 					style: S.mButton,
 					onClick: () => {
 						openMindmapTab(sidebar, { sessionId });
 					},
-					children: [mButtonIcon, "思维脑图"],
+					children: [mButtonIcon, t("app.title")],
 				}) });
 			}
 
@@ -5229,10 +5792,10 @@ window.__ModuleLoader__.load({
 			return (0, react_jsx_runtime.jsxs)(react.Fragment, { children: [
 				(0, react_jsx_runtime.jsxs)("button", {
 					type: "button",
-					title: "脑图面板：展开 / 收起",
+					title: t("app.togglePanel"),
 					style: S.mButton,
 					onClick: () => setOpen((v) => !v),
-					children: [mButtonIcon, "思维脑图"],
+					children: [mButtonIcon, t("app.title")],
 				}),
 				(0, react_jsx_runtime.jsx)(MindmapDetailsPanel, {
 					open,
@@ -5389,7 +5952,7 @@ window.__ModuleLoader__.load({
 			const base = (typeof document !== "undefined" && document.baseURI) || location;
 			if (!base) return `/mindmap/api/${method}`;
 			const url = new URL(`mindmap/api/${method}`, base);
-			if (location && url.origin !== new URL(location).origin) throw new Error("脑图 API 的页面基础地址必须同源");
+			if (location && url.origin !== new URL(location).origin) throw new Error(t("error.apiOrigin"));
 			return url.href;
 		}
 
@@ -5444,6 +6007,10 @@ window.__ModuleLoader__.load({
 
 		function apply(ctx) {
 			const face = {};
+			// 界面文案走 DSH client locale 服务（namespace dsh-mindmap）；服务缺失/旧宿主
+			// 或注册异常时 t() 自动回退内置中文词典，不抛错、不阻止插件激活。
+			registerLocaleDictionaries(ctx);
+			const localeSeat = locateLocaleService(ctx) ? { locale: LOCALE_NS } : {};
 
 			// 026 生长动画 CSS：无论 standalone 还是 sidebar 模式都需要（节点渐显
 			// 与布局无关）。纳入 ctx.effect 清理——HMR / 插件禁用后 <head> 不残留。
@@ -5493,7 +6060,7 @@ window.__ModuleLoader__.load({
 					// 生命周期管理（Better Sidebar fiber 卸载时触发）。
 					const dispose = svc.registerTab({
 						id: "dsh-mindmap:mindmap",
-						title: () => "思维脑图",
+						title: () => t("app.title"),
 						icon: (size) => (0, react_jsx_runtime.jsx)("svg", {
 							width: size, height: size, viewBox: "0 0 14 14",
 							fill: "none", stroke: "currentColor", strokeWidth: 1.4,
@@ -5657,7 +6224,7 @@ window.__ModuleLoader__.load({
 			face.updateSettings = async (patch) => {
 				const api = settingsApiOf();
 				if (!api) {
-					throw new Error("settings service unavailable");
+					throw new Error(t("settings.serviceUnavailable"));
 				}
 				// 引擎侧 legacy 开关 requireApproval:false 等价于「关闭普通确认」，优先级
 				// 高于 approvalMode。面板显式选择「每次确认」或「本会话一次」时同时解除
@@ -5679,7 +6246,8 @@ window.__ModuleLoader__.load({
 				name: "settings.section",
 				id: "dsh-mindmap",
 				order: 100,
-				label: "思维脑图",
+				label: () => t("app.title"),
+				...localeSeat,
 				inject: () => ({ mindmapFace: face }),
 			}, SettingsPanel));
 
@@ -5694,6 +6262,7 @@ window.__ModuleLoader__.load({
 				name: "conversation.session.header.actions",
 				id: "dsh-mindmap",
 				order: 100,
+				...localeSeat,
 				inject: () => ({ mindmapFace: face }),
 			}, MindmapSlot));
 		}
@@ -5714,6 +6283,9 @@ window.__ModuleLoader__.load({
 			errorEventKeys,
 			resultTextOfBlocks,
 			stemOf,
+			// 布局方向：归一化与判据纯函数（供测试与导出契约验证）。
+			normalizeLayoutDirection,
+			isVerticalLayout,
 			buildExportSvg,
 			measureExportBox,
 			exportCanvasSize,
@@ -5802,6 +6374,13 @@ window.__ModuleLoader__.load({
 			S,
 			// 029 会话清理组件测试：MindmapSlot 直接调用（供测试验证 store 清理）。
 			MindmapSlot,
+			// i18n：命名空间、zh/en 词典与翻译入口（供测试验证语言切换与回退）。
+			LOCALE_NS,
+			LOCALE_ZH,
+			LOCALE_EN,
+			translate: t,
+			// 015 设置面板：供测试渲染中英文界面文案。
+			SettingsPanel,
 		});
 		return module.exports;
 	}

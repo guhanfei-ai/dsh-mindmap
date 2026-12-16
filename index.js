@@ -98,6 +98,7 @@ const CONFIG_DEFAULTS = {
   requireApproval: true,
   approvalMode: 'session',
   defaultPanelWidth: 42,
+  layoutDirection: 'horizontal',
   lineStyle: 'elbow',
   cardStyle: 'rounded',
   colorTheme: 'ocean',
@@ -134,6 +135,7 @@ export const Config = Schema.object({
   requireApproval: Schema.boolean().default(true).description('Legacy switch: false skips ordinary confirmations only, and is lifted when the settings panel picks an explicit approval mode. Rename, clearing content, and broad rewrites require approval unless the host explicitly grants danger-full-access.').extra('volatile', true),
   approvalMode: Schema.union([...APPROVAL_MODES, 'once-per-document', 'always']).default('session').description('Confirm every ordinary write, once per document in the current session, or disable ordinary confirmations. Explicit host danger-full-access skips all plugin write confirmations, including rename, clearing content, and broad rewrites. Otherwise high-risk writes always require approval.').extra('volatile', true),
   defaultPanelWidth: Schema.number().default(42).description('Default floating-panel width as a percentage of the viewport (clamped 20-80 on the client).').extra('volatile', true),
+  layoutDirection: Schema.union(['horizontal', 'vertical']).default('horizontal').description('Tree growth direction: horizontal grows left to right with the root on the left; vertical grows top to bottom with the root at the top.').extra('volatile', true),
   lineStyle: Schema.union(['curve', 'elbow']).default('elbow').description('Connector line style between nodes: curve (bezier) or elbow (orthogonal).').extra('volatile', true),
   cardStyle: Schema.union(['rounded', 'square']).default('rounded').description('Node card corner style.').extra('volatile', true),
   colorTheme: Schema.union(['ocean', 'sunset', 'forest']).default('ocean').description('Node color theme.').extra('volatile', true),
@@ -220,9 +222,9 @@ function httpError(status, code, message) {
 }
 
 /**
- * 同源/loopback fence：只服务本 web 页面发来的请求。
- * - Host 头必须是 loopback 或与 Origin 同 host；
- * - sec-fetch-site=cross-site 一律拒绝（better-sidebar 同款思路）。
+ * 旧版同源/loopback fence：保留给既有调用方与测试。
+ * Host/Origin 只防 DNS rebinding 与跨站请求，不能确认请求人身份，因此
+ * /mindmap/api 不再用它做准入，改由宿主 WebServer / Connection 准入并校验 Peer。
  */
 function isTrustedRequest(req) {
   const host = String(req?.headers?.host ?? '')
@@ -239,6 +241,92 @@ function isTrustedRequest(req) {
   } catch {
     return false
   }
+}
+
+/** 可选宿主服务读取：优先 ctx.get（Cordis 可读取未 inject 的服务），旧宿主回退属性访问。 */
+function serviceOf(ctx, name) {
+  try {
+    if (typeof ctx?.get === 'function') {
+      const value = ctx.get(name)
+      if (value !== undefined) return value ?? undefined
+    }
+  } catch { /* 旧宿主或不存在的服务 */ }
+  try {
+    return ctx?.[name] ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+function denyRequest(status, code, message) {
+  return { ok: false, status, code, message }
+}
+
+/**
+ * 校验宿主已准入的 Peer 身份。
+ * - peer.signal 已中止 -> 401（连接已结束）；
+ * - 有 principal 时必须且只能是 owner：本插件接口读取会话工作目录与撤销审批，
+ *   不向 share-viewer 等非 owner 主体开放（与宿主 workspaceFiles 的 owner-only 边界一致）；
+ * - legacy=true 用于旧宿主：旧版 Peer 没有 principal 字段，Connection 已完成的
+ *   来源与凭据准入本身即代表本机 operator 身份。
+ */
+function checkAdmittedPeer(peer, legacy = false) {
+  if (!peer || typeof peer !== 'object') return denyRequest(401, 'unauthorized', 'authentication required')
+  if (peer.signal && peer.signal.aborted) return denyRequest(401, 'unauthorized', 'the authenticated connection has ended')
+  const principal = peer.principal
+  if (principal === undefined) {
+    return legacy ? { ok: true } : denyRequest(401, 'unauthorized', 'the authenticated peer has no identity')
+  }
+  if (!principal || typeof principal !== 'object' || typeof principal.kind !== 'string' || !principal.kind) {
+    return denyRequest(401, 'unauthorized', 'the authenticated peer has no identity')
+  }
+  if (principal.kind !== 'owner') {
+    return denyRequest(403, 'forbidden', 'this interface requires the host owner')
+  }
+  return { ok: true }
+}
+
+/**
+ * /mindmap/api 的宿主身份准入。
+ * 新宿主在 WebServer 按 auth:'required' 完成来源与凭据验证后，把 Peer 作为
+ * handler 第三个参数传入；旧宿主不传 Peer，则用 Connection 的 admit /
+ * requestRejection 做同等准入。任何一步不能确认身份都失败关闭，不退回 Host/Origin。
+ */
+function authenticateRequest(ctx, req, peer) {
+  if (peer !== undefined) return checkAdmittedPeer(peer, false)
+  const connection = serviceOf(ctx, 'connection')
+  if (!connection) return denyRequest(401, 'unauthorized', 'host connection is unavailable')
+  if (typeof connection.admit === 'function') {
+    let admission
+    try {
+      admission = connection.admit(req)
+    } catch {
+      return denyRequest(401, 'unauthorized', 'host authentication failed')
+    }
+    if (admission && typeof admission === 'object') {
+      if (admission.peer !== undefined) return checkAdmittedPeer(admission.peer, true)
+      if (admission.rejection !== undefined) {
+        const status = admission.rejection === 403 ? 403 : 401
+        return denyRequest(status, status === 403 ? 'forbidden' : 'unauthorized', status === 403 ? 'forbidden' : 'authentication required')
+      }
+    }
+    return denyRequest(401, 'unauthorized', 'host authentication returned no identity')
+  }
+  if (typeof connection.requestRejection === 'function') {
+    let rejection
+    try {
+      rejection = connection.requestRejection(req)
+    } catch {
+      return denyRequest(401, 'unauthorized', 'host authentication failed')
+    }
+    if (rejection === 403) return denyRequest(403, 'forbidden', 'forbidden')
+    if (rejection !== undefined) return denyRequest(401, 'unauthorized', 'authentication required')
+    // 0.2.0 一期叫 operator，后续版本叫 browserPeer；两者都是 Connection 的 owner Peer。
+    const legacyPeer = connection.browserPeer ?? connection.operator
+    if (legacyPeer !== undefined) return checkAdmittedPeer(legacyPeer, true)
+    return { ok: true }
+  }
+  return denyRequest(401, 'unauthorized', 'host connection cannot verify request identity')
 }
 
 /** 会话 id → 工作目录（与工具同源：sessions header.cwd）。 */
@@ -1024,9 +1112,11 @@ export function apply(ctx, config = {}) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: '/mindmap/api',
-    handler: async (req, res) => {
-      if (!isTrustedRequest(req)) {
-        sendJson(res, 403, { ok: false, error: { code: 'forbidden', message: 'forbidden' } })
+    auth: 'required',
+    handler: async (req, res, peer) => {
+      const identity = authenticateRequest(ctx, req, peer)
+      if (!identity.ok) {
+        sendJson(res, identity.status, { ok: false, error: { code: identity.code, message: identity.message } })
         return
       }
       if (req.method !== 'POST') {

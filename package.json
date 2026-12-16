@@ -28,6 +28,7 @@
   "files": [
     "index.js",
     "client.js",
+    "locale/*.json",
     "cordis.patch.yml",
     "README.md",
     "README.zh-CN.md",
@@ -54,7 +55,8 @@
         "@deepseek-ai/dsh-client-runtime",
         "@deepseek-ai/dsh-cordis-client-runner",
         "@deepseek-ai/dsh-client-ui-layout",
-        "@deepseek-ai/dsh-client-ui-settings-plugins"
+        "@deepseek-ai/dsh-client-ui-settings-plugins",
+        "@deepseek-ai/dsh-client-locale"
       ],
       "platform": "web",
       "immediately": true
@@ -74,6 +76,7 @@
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
   "devDependencies": {

@@ -146,12 +146,12 @@
 				// sidebar 模式：M 按钮调 openTab 聚焦 Better Sidebar Tab，不渲染独立面板。
 				return (0, react_jsx_runtime.jsx)(react.Fragment, { children: (0, react_jsx_runtime.jsxs)("button", {
 					type: "button",
-					title: "脑图面板：展开 / 收起",
+					title: t("app.togglePanel"),
 					style: S.mButton,
 					onClick: () => {
 						openMindmapTab(sidebar, { sessionId });
 					},
-					children: [mButtonIcon, "思维脑图"],
+					children: [mButtonIcon, t("app.title")],
 				}) });
 			}
 
@@ -159,10 +159,10 @@
 			return (0, react_jsx_runtime.jsxs)(react.Fragment, { children: [
 				(0, react_jsx_runtime.jsxs)("button", {
 					type: "button",
-					title: "脑图面板：展开 / 收起",
+					title: t("app.togglePanel"),
 					style: S.mButton,
 					onClick: () => setOpen((v) => !v),
-					children: [mButtonIcon, "思维脑图"],
+					children: [mButtonIcon, t("app.title")],
 				}),
 				(0, react_jsx_runtime.jsx)(MindmapDetailsPanel, {
 					open,
