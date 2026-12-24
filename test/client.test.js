@@ -3678,6 +3678,9 @@ test('standalone panel portals to body and close keeps the workspace mounted but
     assert.equal(openedHost.type, 'div')
     assert.equal(openedHost.props.style.position, 'fixed')
     assert.equal(openedHost.props.style.pointerEvents, 'none')
+    // issue #8：顶边让出宿主安全内边距（Windows 桌面标题栏），其它环境回退 0px。
+    assert.equal(openedHost.props.style.top, 'var(--dsh-frame-chrome-top, 0px)')
+    assert.equal(openedHost.props.style.bottom, 0)
     assert.notEqual(openedHost.props.children.props.style.display, 'none')
     assert.equal(cssValues.get('--dsh-mindmap-width'), '504px')
 
