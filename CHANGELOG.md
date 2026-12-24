@@ -6,6 +6,12 @@ Entries released from `0.12.0` through `0.18.15` had accumulated under a single 
 
 ## [Unreleased]
 
+## [0.18.16] - 2026-12-24
+
+### Added
+
+- README (`README.md` and `README.zh-CN.md`): added a 15-second live demo GIF showing the chat-to-mindmap workflow alongside real PNG export examples.
+
 ### Fixed
 
 - Windows desktop: the standalone panel no longer sits under the native window buttons ([#8](https://github.com/guhanfei-ai/dsh-mindmap/issues/8)). DSH Desktop on Windows draws the minimize, maximize and close buttons over the top 40px of the page, so the panel's collapse button landed under the window close button and closed DSH instead of the panel. The panel host now starts at the host-published `--dsh-frame-chrome-top` inset: the caption height on Windows desktop, `0px` in the browser, on macOS and in fullscreen, and `0px` on hosts that do not publish the variable. The header-height measurement already uses the panel's real top, so the panel header stays aligned with the conversation header.

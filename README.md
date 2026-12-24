@@ -6,6 +6,18 @@ A DeepSeek Harness plugin that turns a plain Markdown file into a live mindmap. 
 
 > Project status: pre-1.0. The current feature set (see [CHANGELOG](./CHANGELOG.md)) is implemented and covered by unit tests, but cross-version compatibility beyond the development environment is not yet certified.
 
+## Examples
+
+Live demo — one sentence in chat, the AI edits the `.md` file and the mindmap grows in real time:
+
+![Live demo: sending a prompt in DSH chat while the AI calls mindmap tools and the right-side mindmap panel expands and grows 4 branches in real time](./images/image-20261224-163142-373.gif)
+
+Real mindmaps exported from plain Markdown with the plugin's own PNG export:
+
+![Launch plan mindmap: root "Launch Plan · Weekly Notes" with branches Goal, Milestones, Channels and Risks](./images/image-20261224-115755-427.png)
+
+![Reading notes mindmap: root "Thinking, Fast and Slow · Reading Notes" with branches Core idea, System 1 (fast), System 2 (slow) and Takeaways](./images/image-20261224-115755-440.png)
+
 ## The core idea
 
 - Open a Markdown file — it **is** a mindmap.
